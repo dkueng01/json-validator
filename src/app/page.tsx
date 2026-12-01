@@ -5,6 +5,7 @@ import type { OnMount } from "@monaco-editor/react";
 import { FileUp } from "lucide-react";
 import { CodeEditor } from "@/components/editor/CodeEditor";
 import { ViewControls } from "@/components/editor/ViewControls";
+import { JsonToolsMenu } from "@/components/JsonToolsMenu";
 import { ReportPane, type Outcome } from "@/components/validator/ReportPane";
 import { RulesPane } from "@/components/validator/RulesPane";
 import { Button } from "@/components/ui/button";
@@ -113,14 +114,17 @@ export default function JsonValidatorPage() {
           <h1 className="text-lg font-semibold tracking-tight">JSON Validator</h1>
           <p className="text-xs text-muted-foreground">Prüfe JSON-Lieferungen gegen eigene wiederverwendbare Regeln.</p>
         </div>
-        <div className="relative z-20 ml-auto flex items-center gap-3">
+        <div className="relative z-20 ml-auto flex flex-wrap items-center justify-end gap-2 sm:gap-3">
           <div role="status" className="text-xs font-medium">
             <span className={cn("flex items-center gap-1.5", inputError ? "text-destructive" : parsed.ok ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground")}>
               <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
               {inputError ? "JSON-Fehler" : parsed.ok ? "JSON gültig" : "Bereit"}
             </span>
           </div>
-          <ViewControls view={view} onLayoutChange={(layout) => updateView({ ...view, layout })} onPaneChange={setPaneVisibility} onIntroChange={(showIntro) => updateView({ ...view, showIntro })} triggerRef={viewTrigger} />
+          <div className="flex items-center gap-2 sm:gap-3">
+            <ViewControls view={view} onLayoutChange={(layout) => updateView({ ...view, layout })} onPaneChange={setPaneVisibility} onIntroChange={(showIntro) => updateView({ ...view, showIntro })} triggerRef={viewTrigger} />
+            <JsonToolsMenu currentTool="validator" />
+          </div>
         </div>
       </header>
 
