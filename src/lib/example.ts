@@ -16,7 +16,7 @@ export const EXAMPLE_RULE_SET: RuleSet = {
   groups: [{
     filter: { field: "type", equals: "standard" },
     rules: [
-      { scope: "record", field: "priority", check: "oneOf", values: [1, 2, 3], required: true },
+      { scope: "record", field: "priority", check: "oneOf", values: [1, 2, 3], required: true, reportMissingValues: true },
       { scope: "record", field: "status", check: "oneOf", values: ["active", "pending"], required: true },
       { scope: "record", field: "source", check: "oneOf", values: ["import", "manual"], required: true },
     ],

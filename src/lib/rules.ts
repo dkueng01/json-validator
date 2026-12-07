@@ -25,7 +25,8 @@ export type Rule = {
   | { check: "required" }
   | { check: "type"; value: JsonType }
   | { check: "equals" | "arrayContains"; value: JsonValue }
-  | { check: "oneOf" | "arrayOnly"; values: JsonValue[] }
+  | { check: "oneOf"; values: JsonValue[]; reportMissingValues?: boolean }
+  | { check: "arrayOnly"; values: JsonValue[] }
   | { check: "containsText"; text: string }
   | { check: "range"; min?: number; max?: number }
   | { check: "arrayObject"; item: Comparison }
@@ -88,6 +89,9 @@ export function isRule(value: unknown): value is Rule {
     case "arrayContains":
       return isJsonValue(value.value);
     case "oneOf":
+      if (value.reportMissingValues !== undefined &&
+        (value.scope !== "record" || typeof value.reportMissingValues !== "boolean")) return false;
+      return Array.isArray(value.values) && value.values.length > 0 && value.values.every(isJsonValue);
     case "arrayOnly":
       return Array.isArray(value.values) && value.values.length > 0 && value.values.every(isJsonValue);
     case "containsText":

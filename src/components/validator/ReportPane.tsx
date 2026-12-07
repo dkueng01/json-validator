@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, ClipboardCheck, Clock3, Download, Play, Plus, X } from "lucide-react";
+import { CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, ClipboardCheck, Clock3, Download, Info, Play, Plus, X } from "lucide-react";
 import { PaneHeader } from "@/components/validator/PaneHeader";
 import { PathField } from "@/components/validator/RuleFields";
 import { Button } from "@/components/ui/button";
@@ -144,6 +144,7 @@ function ReportContents({ run, stale, identificationFields }: { run: ReportRun; 
   const [paging, setPaging] = useState({ report, index: 0 });
   const page = paging.report === report ? paging.index : 0;
   const count = report.violations.length;
+  const noticeCount = report.missingValueNotices.length;
   const pages = Math.ceil(count / PAGE_SIZE);
   const offset = page * PAGE_SIZE;
   const empty = !count && report.totalRecords === 0;
@@ -167,6 +168,9 @@ function ReportContents({ run, stale, identificationFields }: { run: ReportRun; 
             </>
           )}
           <span>{number.format(count)} {count === 1 ? "Verstoß" : "Verstöße"}</span>
+          {noticeCount > 0 && (
+            <span className="text-sky-800 dark:text-sky-200">{number.format(noticeCount)} {noticeCount === 1 ? "Hinweis" : "Hinweise"}</span>
+          )}
         </p>
       </div>
 
@@ -183,9 +187,32 @@ function ReportContents({ run, stale, identificationFields }: { run: ReportRun; 
         </ul>
       )}
 
-      {count ? (
-        <div role="region" aria-label="Verstöße" tabIndex={0} className="min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset">
-          <table className="w-full table-fixed border-separate border-spacing-0 text-left text-sm">
+      <div role="region" aria-label="Prüfergebnisse" tabIndex={count || noticeCount ? 0 : undefined} className="flex min-h-0 flex-1 flex-col overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset">
+        {noticeCount > 0 && (
+          <section aria-label="Fehlende erlaubte Werte" className="shrink-0 border-b bg-sky-50 px-3.5 py-2 dark:bg-sky-950/30">
+            <h3 className="flex items-center gap-1.5 text-xs font-medium text-sky-800 dark:text-sky-200">
+              <Info aria-hidden="true" className="size-3.5 shrink-0" /> Fehlende erlaubte Werte
+            </h3>
+            <ul className="mt-1 divide-y">
+              {report.missingValueNotices.map(({ field, values, group, when }, index) => (
+                <li key={index} className="grid gap-0.5 py-1.5 text-xs wrap-anywhere">
+                  <div className="flex flex-wrap gap-x-2 gap-y-0.5 font-mono">
+                    <span className="font-semibold">{field}</span>
+                    <span>{values.map(displayValue).join(", ")}</span>
+                  </div>
+                  {(group || when) && (
+                    <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-muted-foreground">
+                      {group && <span>Gruppe <code>{describeComparison(group)}</code></span>}
+                      {when && <span>Wenn <code>{describeComparison(when)}</code></span>}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {count ? (
+          <table aria-label="Verstöße" className="w-full shrink-0 table-fixed border-separate border-spacing-0 text-left text-sm">
             <thead className="sticky top-0 z-10 bg-muted text-xs text-muted-foreground">
               <tr>
                 <th scope="col" className="w-[38%] border-b px-3 py-2 font-medium">Fundstelle</th>
@@ -243,12 +270,12 @@ function ReportContents({ run, stale, identificationFields }: { run: ReportRun; 
               })}
             </tbody>
           </table>
-        </div>
-      ) : (
-        <div className="grid flex-1 place-content-center p-5 text-center text-sm text-muted-foreground">
-          {empty ? "Das ausgewählte Array ist leer." : skipped ? "Prüfe die Gruppenfilter, zusätzlichen Filter und optionalen Felder." : "Alle angewendeten Regeln wurden erfüllt."}
-        </div>
-      )}
+        ) : (
+          <div className="grid flex-1 place-content-center p-5 text-center text-sm text-muted-foreground">
+            {empty ? "Das ausgewählte Array ist leer." : skipped ? "Prüfe die Gruppenfilter, zusätzlichen Filter und optionalen Felder." : "Alle angewendeten Regeln wurden erfüllt."}
+          </div>
+        )}
+      </div>
 
       {pages > 1 && (
         <div className="flex shrink-0 items-center justify-end gap-2 border-t bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground">

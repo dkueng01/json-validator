@@ -25,6 +25,7 @@ Wenn eine Regel in **Alle Datensätze** bereits einen einzelnen Pflichtwert fest
 
 - Regeln unter **Alle Datensätze** gelten ohne Gruppenfilter. Über die Regelsatzoptionen kannst du auch eine Regel für das ganze Dokument anlegen.
 - Unter **Weitere Optionen** kannst du fehlende Felder erlauben oder die Regel zusätzlich auf einen einzelnen Datensatz begrenzen, etwa mit `id = "1001"`. Der zusätzliche Filter und der Gruppenfilter müssen beide zutreffen.
+- Aktiviere bei **Erlaubte Werte** die Option **Fehlende erlaubte Werte melden**, wenn jeder erlaubte Wert mindestens einmal vorkommen soll. Der Prüfbericht zeigt fehlende Werte als Hinweise für die Gruppe beziehungsweise den Filter der Regel an.
 - Die Prüfung vergleicht JSON-Werte typgenau. Die Zahl `2` und der Text `"2"` sind verschiedene Werte. `null` gilt als vorhandener Wert.
 - Feldpfade sind relativ zum jeweiligen Ziel, etwa `metadata.source`, `entries[0].status` oder `["external-id"]`.
 

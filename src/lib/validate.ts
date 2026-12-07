@@ -19,6 +19,12 @@ export type Report = {
   appliedRules: number;
   groups: { filter: Comparison; matchedRecords: number }[];
   violations: Violation[];
+  missingValueNotices: {
+    field: string;
+    values: JsonValue[];
+    group?: Comparison;
+    when?: Comparison;
+  }[];
 };
 
 type CompiledRule = {
@@ -27,15 +33,23 @@ type CompiledRule = {
   when?: Path;
   item?: Path;
   expected: string;
+  coverage?: { values: JsonValue[]; seen: Set<number> };
 };
 
 function compile(rule: Rule): CompiledRule {
+  const coverage = rule.scope === "record" && rule.check === "oneOf" && rule.reportMissingValues
+    ? {
+      values: rule.values.filter((value, index, values) => values.findIndex((other) => equalJson(value, other)) === index),
+      seen: new Set<number>(),
+    }
+    : undefined;
   return {
     rule,
     field: parsePath(rule.field)!,
     when: rule.when ? parsePath(rule.when.field)! : undefined,
     item: rule.check === "arrayObject" ? parsePath(rule.item.field)! : undefined,
     expected: describeRule(rule) + (rule.when ? `, wenn ${describeComparison(rule.when)}` : ""),
+    coverage,
   };
 }
 
@@ -44,7 +58,7 @@ function matches(value: JsonValue, path: Path, expected: JsonValue) {
   return found !== undefined && equalJson(found, expected);
 }
 
-function passes(value: JsonValue, { rule, item }: CompiledRule) {
+function passes(value: JsonValue, { rule, item, coverage }: CompiledRule) {
   switch (rule.check) {
     case "required":
       return true;
@@ -52,8 +66,13 @@ function passes(value: JsonValue, { rule, item }: CompiledRule) {
       return jsonType(value) === rule.value;
     case "equals":
       return equalJson(value, rule.value);
-    case "oneOf":
-      return rule.values.some((allowed) => equalJson(value, allowed));
+    case "oneOf": {
+      const options = coverage?.values ?? rule.values;
+      const match = options.findIndex((allowed) => equalJson(value, allowed));
+      if (match === -1) return false;
+      coverage?.seen.add(match);
+      return true;
+    }
     case "containsText":
       return typeof value === "string" && value.includes(rule.text);
     case "range":
@@ -83,6 +102,7 @@ export function validateData(root: JsonValue, ruleSet: RuleSet, arrayPath: Path)
     appliedRules: 0,
     groups: groups.map((group) => group.summary),
     violations: [],
+    missingValueNotices: [],
   };
   const rules = ruleSet.rules.map(compile);
   const recordRules = rules.filter(({ rule }) => isRecordRule(rule));
@@ -134,6 +154,17 @@ export function validateData(root: JsonValue, ruleSet: RuleSet, arrayPath: Path)
     if (report.violations.length > before) report.failedRecords++;
     if (report.appliedRules > appliedBefore || report.violations.length > before) report.checkedRecords++;
   }
+
+  function collectMissingValues(rules: CompiledRule[], group?: Comparison) {
+    for (const { rule, coverage } of rules) {
+      if (!coverage) continue;
+      const values = coverage.values.filter((_, index) => !coverage.seen.has(index));
+      if (values.length) report.missingValueNotices.push({ field: rule.field, values, group, when: rule.when });
+    }
+  }
+
+  collectMissingValues(recordRules);
+  for (const { rules, summary } of groups) collectMissingValues(rules, summary.filter);
 
   return report;
 }

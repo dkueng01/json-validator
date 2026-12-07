@@ -38,6 +38,7 @@ export function RuleDialog({ rule, scope, targetLabel, fields, onCancel, onSave,
   const [type, setType] = useState<JsonType>(rule?.check === "type" ? rule.value : "string");
   const [value, setValue] = useState(() => valueDraft(rule?.check === "equals" || rule?.check === "arrayContains" ? rule.value : undefined));
   const [list, setList] = useState(() => listDraft(rule?.check === "oneOf" || rule?.check === "arrayOnly" ? rule.values : []));
+  const [reportMissingValues, setReportMissingValues] = useState(rule?.check === "oneOf" && rule.reportMissingValues === true);
   const [text, setText] = useState(rule?.check === "containsText" ? rule.text : "");
   const [min, setMin] = useState(rule?.check === "range" ? String(rule.min ?? "") : "");
   const [max, setMax] = useState(rule?.check === "range" ? String(rule.max ?? "") : "");
@@ -67,7 +68,12 @@ export function RuleDialog({ rule, scope, targetLabel, fields, onCancel, onSave,
         case "type": next = { ...base, check, value: type }; break;
         case "equals":
         case "arrayContains": next = { ...base, check, value: readValue(value) }; break;
-        case "oneOf":
+        case "oneOf": next = {
+          ...base,
+          check,
+          values: readList(list),
+          reportMissingValues: scope === "record" && reportMissingValues ? true : undefined,
+        }; break;
         case "arrayOnly": next = { ...base, check, values: readList(list) }; break;
         case "containsText": next = { ...base, check, text }; break;
         case "range": next = { ...base, check, min: min ? Number(min) : undefined, max: max ? Number(max) : undefined }; break;
@@ -131,6 +137,21 @@ export function RuleDialog({ rule, scope, targetLabel, fields, onCancel, onSave,
                   <Textarea id="rule-list" rows={3} spellCheck={false} aria-describedby="rule-list-hint" className="min-h-20 font-mono" placeholder={LIST_EXAMPLES[list.mode]} value={list.input} onChange={(event) => setList({ ...list, input: event.currentTarget.value })} />
                   <p id="rule-list-hint" className="text-xs text-muted-foreground">{LIST_HINTS[list.mode]}</p>
                 </div>
+                {scope === "record" && check === "oneOf" && (
+                  <div className="flex items-start gap-2 rounded-md border bg-muted/20 p-2.5">
+                    <Checkbox
+                      id="rule-missing-values"
+                      className="mt-0.5"
+                      checked={reportMissingValues}
+                      aria-describedby="rule-missing-values-hint"
+                      onCheckedChange={(checked) => setReportMissingValues(checked === true)}
+                    />
+                    <div className="grid gap-1">
+                      <Label htmlFor="rule-missing-values" className="cursor-pointer leading-snug">Fehlende erlaubte Werte melden</Label>
+                      <p id="rule-missing-values-hint" className="text-xs text-muted-foreground">Zeigt im Prüfbericht einen Hinweis für erlaubte Werte, die in den passenden Datensätzen fehlen.</p>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
             {check === "containsText" && (
