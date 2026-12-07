@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronDown, LayoutGrid } from "lucide-react";
+import { ArrowUpRight, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -20,10 +20,8 @@ export function JsonToolsMenu({ currentTool }: { currentTool: JsonTool }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="text-xs data-[state=open]:bg-accent">
-          <LayoutGrid aria-hidden="true" className="size-3.5" />
-          JSON-Tools
-          <ChevronDown aria-hidden="true" className="size-3 opacity-60" />
+        <Button type="button" variant="outline" size="icon-sm" aria-label="JSON-Tools" className="data-[state=open]:bg-accent">
+          <LayoutGrid aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
