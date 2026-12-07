@@ -1,6 +1,5 @@
 import { useRef, useState, type ChangeEvent, type MouseEvent, type ReactNode } from "react";
-import { ChevronRight, Download, Ellipsis, FileUp, Filter, Hash, Pencil, Plus, Trash2 } from "lucide-react";
-import { CountRuleDialog } from "@/components/validator/CountRuleDialog";
+import { ChevronRight, Download, Ellipsis, FileUp, Filter, Pencil, Plus, Trash2 } from "lucide-react";
 import { GroupDialog } from "@/components/validator/GroupDialog";
 import { PaneHeader } from "@/components/validator/PaneHeader";
 import { RuleDialog } from "@/components/validator/RuleDialog";
@@ -10,9 +9,9 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { downloadJson, fileSlug } from "@/lib/download-json";
+import { downloadJson, fileSlug } from "@/lib/download-file";
 import { equalJson, getAt, parsePath, suggestPaths, type JsonValue } from "@/lib/json-data";
-import { asGroupFilter, describeComparison, describeRule, EMPTY_RULE_SET, importRuleSet, isRecordRule, type Comparison, type CountRule, type Rule, type RuleScope, type RuleSet } from "@/lib/rules";
+import { asGroupFilter, describeComparison, describeRule, EMPTY_RULE_SET, importRuleSet, isRecordRule, type Comparison, type Rule, type RuleScope, type RuleSet } from "@/lib/rules";
 import { cn } from "@/lib/utils";
 
 type RulesPaneProps = {
@@ -26,7 +25,6 @@ type RulesPaneProps = {
 
 type Editor = (
   | { kind: "rule"; group: number | null; index: number | null; scope: RuleScope }
-  | { kind: "count"; group: number | null; index: number | null }
   | { kind: "group"; index: number | null; fromRule?: number }
 ) & { trigger: HTMLButtonElement | null };
 
@@ -56,8 +54,7 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
     return filter ? [{ filter, index }] : [];
   });
   const pathError = !parsePath(ruleSet.arrayPath);
-  const ruleCount = ruleSet.rules.length + ruleSet.countRules.length
-    + ruleSet.groups.reduce((count, group) => count + group.rules.length + group.countRules.length, 0);
+  const ruleCount = ruleSet.rules.length + ruleSet.groups.reduce((count, group) => count + group.rules.length, 0);
 
   function change(next: RuleSet) {
     loadRevision.current++;
@@ -87,7 +84,7 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
   }
 
   function download() {
-    const usesArray = allRecords.length > 0 || ruleSet.groups.length > 0 || ruleSet.countRules.length > 0;
+    const usesArray = allRecords.length > 0 || ruleSet.groups.length > 0;
     const arrayPath = ruleSet.arrayPath.trim() || (usesArray ? "" : "$");
     if (!ruleSet.name.trim() || !parsePath(arrayPath)) {
       setFeedback({ message: "Gib dem Regelsatz einen Namen und einen gültigen Array-Pfad.", error: true });
@@ -117,41 +114,24 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
     setEditor(null);
   }
 
-  function updateCount(group: number | null, index: number | null, rule?: CountRule) {
-    if (group === null) {
-      change({ ...ruleSet, countRules: updateList(ruleSet.countRules, index, rule) });
-    } else {
-      const groups = [...ruleSet.groups];
-      groups[group] = { ...groups[group], countRules: updateList(groups[group].countRules, index, rule) };
-      change({ ...ruleSet, groups });
-    }
-    setEditor(null);
-  }
-
   function saveGroup(index: number | null, filter: Comparison, fromRule?: number) {
     const groups = [...ruleSet.groups];
     let rules = ruleSet.rules;
-    let countRules = ruleSet.countRules;
     if (index !== null) {
       groups[index] = { ...groups[index], filter };
     } else if (fromRule !== undefined) {
       const moved = rules.filter((_, current) => current !== fromRule).filter(isRecordRule);
-      groups.push({ filter, rules: moved, countRules });
+      groups.push({ filter, rules: moved });
       rules = rules.filter((rule) => !isRecordRule(rule));
-      countRules = [];
     } else {
-      groups.push({ filter, rules: [], countRules: [] });
+      groups.push({ filter, rules: [] });
     }
-    change({ ...ruleSet, groups, rules, countRules });
+    change({ ...ruleSet, groups, rules });
     setEditor(null);
   }
 
   function openRule(event: MouseEvent<HTMLButtonElement>, scope: RuleScope, group: number | null, index: number | null) {
     setEditor({ kind: "rule", group, index, scope, trigger: event.currentTarget });
-  }
-
-  function openCount(event: MouseEvent<HTMLButtonElement>, group: number | null, index: number | null) {
-    setEditor({ kind: "count", group, index, trigger: event.currentTarget });
   }
 
   function closeFocus() {
@@ -166,7 +146,7 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
       return (
         <GroupDialog
           filter={index !== null ? ruleSet.groups[index].filter : fromRule !== undefined ? asGroupFilter(ruleSet.rules[fromRule]) : undefined}
-          migratingRules={fromRule === undefined ? undefined : allRecords.length - 1 + ruleSet.countRules.length}
+          migratingRules={fromRule === undefined ? undefined : allRecords.length - 1}
           fields={suggestPaths(records, "fields")}
           records={records}
           onCancel={() => setEditor(null)}
@@ -180,8 +160,7 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
       );
     }
 
-    const { group, index } = editor;
-    const scope = editor.kind === "count" ? "record" : editor.scope;
+    const { group, index, scope } = editor;
     const target = group === null ? undefined : ruleSet.groups[group];
     let roots = records;
     if (scope === "document") {
@@ -195,26 +174,12 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
     }
     const label = target ? describeComparison(target.filter) : scope === "record" ? RECORD_LABEL : DOCUMENT_LABEL;
     const fields = suggestPaths(target && !roots.length ? records : roots, "fields");
-    if (editor.kind === "count") {
-      return (
-        <CountRuleDialog
-          rule={index === null ? undefined : (target?.countRules ?? ruleSet.countRules)[index]}
-          targetLabel={label}
-          fields={fields}
-          records={roots}
-          onCancel={() => setEditor(null)}
-          onCloseFocus={closeFocus}
-          onSave={(rule) => updateCount(group, index, rule)}
-        />
-      );
-    }
     return (
       <RuleDialog
         rule={index === null ? undefined : (target?.rules ?? ruleSet.rules)[index]}
         scope={scope}
         targetLabel={label}
         fields={fields}
-        roots={roots}
         onCancel={() => setEditor(null)}
         onSave={(rule) => updateRule(group, index, rule)}
         onCloseFocus={closeFocus}
@@ -222,7 +187,7 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
     );
   }
 
-  const showAllRecords = allRecords.length > 0 || ruleSet.countRules.length > 0 || ruleSet.groups.length === 0;
+  const showAllRecords = allRecords.length > 0 || ruleSet.groups.length === 0;
   return (
     <section aria-label="Regeln" className="flex h-full min-h-0 flex-col overflow-hidden rounded-md border bg-background shadow-sm">
       <PaneHeader label="Regeln" onHide={onHide}>
@@ -240,7 +205,6 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={() => change({ ...EMPTY_RULE_SET, arrayPath: arrays[0] ?? "$" })}>Neuer Regelsatz</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setEditor({ kind: "rule", scope: "record", group: null, index: null, trigger: settings.current })}>Regel für alle Datensätze</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setEditor({ kind: "count", group: null, index: null, trigger: settings.current })}>Anzahlregel für alle Datensätze</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setEditor({ kind: "rule", scope: "document", group: null, index: null, trigger: settings.current })}>Dokumentregel hinzufügen</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -260,7 +224,7 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
               <PathField id="rule-set-array" label="Array-Pfad" value={ruleSet.arrayPath} options={arrays} onChange={(arrayPath) => {
                 if (arrayPath !== ruleSet.arrayPath) change({ ...ruleSet, arrayPath });
               }} placeholder="z. B. $.data" invalid={pathError} compact />
-              {pathError && <p id="rule-set-array-error" className="text-xs text-destructive">Gib einen Pfad wie $ oder $.data.products ein.</p>}
+              {pathError && <p id="rule-set-array-error" className="text-xs text-destructive">Gib einen Pfad wie $ oder $.data.items ein.</p>}
             </CollapsibleContent>
           </Collapsible>
           {feedback && <p role={feedback.error ? "alert" : "status"} className={cn("text-xs", feedback.error ? "text-destructive" : "text-muted-foreground")}>{feedback.message}</p>}
@@ -274,12 +238,6 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
               onAdd={(event) => openRule(event, "record", null, null)}
               onEdit={(event, index) => openRule(event, "record", null, index)}
               onRemove={(index) => updateRule(null, index)}
-              countRules={{
-                items: ruleSet.countRules,
-                onAdd: (event) => openCount(event, null, null),
-                onEdit: (event, index) => openCount(event, null, index),
-                onRemove: (index) => updateCount(null, index),
-              }}
               extra={migrations.length > 0 && (
                 <div className="grid justify-items-start gap-1.5 border-t px-2.5 py-2">
                   {migrations.map(({ filter, index }) => (
@@ -303,12 +261,6 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
               onAdd={(event) => openRule(event, "record", groupIndex, null)}
               onEdit={(event, index) => openRule(event, "record", groupIndex, index)}
               onRemove={(index) => updateRule(groupIndex, index)}
-              countRules={{
-                items: group.countRules,
-                onAdd: (event) => openCount(event, groupIndex, null),
-                onEdit: (event, index) => openCount(event, groupIndex, index),
-                onRemove: (index) => updateCount(groupIndex, index),
-              }}
               onEditGroup={(event) => setEditor({ kind: "group", index: groupIndex, trigger: event.currentTarget })}
             />
           ))}
@@ -336,7 +288,7 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
   );
 }
 
-function RuleSection({ label, rules, filtered, onAdd, onEdit, onRemove, onEditGroup, countRules, extra }: {
+function RuleSection({ label, rules, filtered, onAdd, onEdit, onRemove, onEditGroup, extra }: {
   label: string;
   rules: { rule: Rule; index: number }[];
   filtered?: boolean;
@@ -344,12 +296,6 @@ function RuleSection({ label, rules, filtered, onAdd, onEdit, onRemove, onEditGr
   onEdit: (event: MouseEvent<HTMLButtonElement>, index: number) => void;
   onRemove: (index: number) => void;
   onEditGroup?: (event: MouseEvent<HTMLButtonElement>) => void;
-  countRules?: {
-    items: CountRule[];
-    onAdd: (event: MouseEvent<HTMLButtonElement>) => void;
-    onEdit: (event: MouseEvent<HTMLButtonElement>, index: number) => void;
-    onRemove: (index: number) => void;
-  };
   extra?: ReactNode;
 }) {
   return (
@@ -362,10 +308,9 @@ function RuleSection({ label, rules, filtered, onAdd, onEdit, onRemove, onEditGr
         <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
           {onEditGroup && <Button type="button" variant="ghost" size="icon-xs" onClick={onEditGroup} aria-label="Gruppenfilter bearbeiten" title="Gruppenfilter bearbeiten"><Pencil aria-hidden="true" /></Button>}
           <Button type="button" size="xs" variant="outline" onClick={onAdd}><Plus aria-hidden="true" /> Regel hinzufügen</Button>
-          {countRules && <Button type="button" size="xs" variant="outline" onClick={countRules.onAdd}><Hash aria-hidden="true" /> Anzahlregel</Button>}
         </div>
       </div>
-      {rules.length || countRules?.items.length ? (
+      {rules.length ? (
         <ul className="divide-y">
           {rules.map(({ rule, index }) => (
             <li key={index} className="flex min-w-0 items-center gap-1 px-2 py-1">
@@ -388,28 +333,6 @@ function RuleSection({ label, rules, filtered, onAdd, onEdit, onRemove, onEditGr
               </Button>
             </li>
           ))}
-          {countRules?.items.map((rule, index) => {
-            const comparison = describeComparison(rule.match);
-            return (
-              <li key={`count-${index}`} className="flex min-w-0 items-center gap-1 px-2 py-1">
-                <Button type="button" variant="ghost" onClick={(event) => countRules.onEdit(event, index)}
-                  aria-label={`Anzahlregel für ${comparison} bearbeiten`} className="h-auto min-w-0 flex-1 justify-between px-1.5 py-1 text-left">
-                  <span className="min-w-0">
-                    <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs font-medium">
-                      <Hash aria-hidden="true" className="text-muted-foreground" />
-                      <span className="truncate" title={comparison}>{comparison}</span>
-                    </span>
-                    <span className="block truncate text-xs font-normal text-muted-foreground">Genau {rule.expected} {rule.expected === 1 ? "Datensatz" : "Datensätze"}</span>
-                  </span>
-                  <Pencil aria-hidden="true" className="text-muted-foreground" />
-                </Button>
-                <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground hover:text-destructive" onClick={() => countRules.onRemove(index)}
-                  aria-label={`Anzahlregel für ${comparison} entfernen`} title="Anzahlregel entfernen">
-                  <Trash2 aria-hidden="true" />
-                </Button>
-              </li>
-            );
-          })}
         </ul>
       ) : (
         <p className="px-2.5 py-3 text-xs text-muted-foreground">{filtered ? "Für diese Gruppe sind noch keine Regeln angelegt." : "Regeln hier gelten für jeden Datensatz in der gewählten Quelle."}</p>

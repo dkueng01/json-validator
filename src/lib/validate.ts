@@ -1,24 +1,16 @@
 import { equalJson, formatPath, getAt, isObject, jsonType, parsePath, type JsonValue, type Path } from "./json-data";
-import { describeComparison, describeRule, isRecordRule, type Comparison, type CountRule, type Rule, type RuleSet } from "./rules";
+import { describeComparison, describeRule, isRecordRule, type Comparison, type Rule, type RuleSet } from "./rules";
 
-type FieldViolation = {
-  kind: "field";
+export type Violation = {
   path: string;
   expected: string;
   actual: JsonValue | undefined;
   recordIndex?: number;
-};
-
-export type CountResult = {
-  kind: "count";
-  path: string;
-  match: Comparison;
-  group?: Comparison;
-  expected: number;
-  actual: number;
-};
-
-export type Violation = FieldViolation | CountResult;
+} & (
+  | { kind: "field"; rule: Rule }
+  | { kind: "collection" }
+  | { kind: "record" }
+);
 
 export type Report = {
   totalRecords: number | null;
@@ -26,7 +18,6 @@ export type Report = {
   failedRecords: number;
   appliedRules: number;
   groups: { filter: Comparison; matchedRecords: number }[];
-  counts: CountResult[];
   violations: Violation[];
 };
 
@@ -46,19 +37,6 @@ function compile(rule: Rule): CompiledRule {
     item: rule.check === "arrayObject" ? parsePath(rule.item.field)! : undefined,
     expected: describeRule(rule) + (rule.when ? `, wenn ${describeComparison(rule.when)}` : ""),
   };
-}
-
-function compileCounts(rules: CountRule[], source: Path, group?: Comparison) {
-  return rules.map(({ match, expected }) => {
-    const result: CountResult = { kind: "count", path: formatPath(source), match, group, expected, actual: 0 };
-    return { field: parsePath(match.field)!, result };
-  });
-}
-
-function countMatches(record: JsonValue, counts: ReturnType<typeof compileCounts>) {
-  for (const { field, result } of counts) {
-    if (matches(record, field, result.match.equals)) result.actual++;
-  }
 }
 
 function matches(value: JsonValue, path: Path, expected: JsonValue) {
@@ -93,11 +71,9 @@ function passes(value: JsonValue, { rule, item }: CompiledRule) {
 }
 
 export function validateData(root: JsonValue, ruleSet: RuleSet, arrayPath: Path): Report {
-  const counts = compileCounts(ruleSet.countRules, arrayPath);
-  const groups = ruleSet.groups.filter((group) => group.rules.length > 0 || group.countRules.length > 0).map(({ filter, rules, countRules }) => ({
+  const groups = ruleSet.groups.filter((group) => group.rules.length > 0).map(({ filter, rules }) => ({
     path: parsePath(filter.field)!,
     rules: rules.map(compile),
-    counts: compileCounts(countRules, arrayPath, filter),
     summary: { filter, matchedRecords: 0 },
   }));
   const report: Report = {
@@ -106,7 +82,6 @@ export function validateData(root: JsonValue, ruleSet: RuleSet, arrayPath: Path)
     failedRecords: 0,
     appliedRules: 0,
     groups: groups.map((group) => group.summary),
-    counts: [],
     violations: [],
   };
   const rules = ruleSet.rules.map(compile);
@@ -120,23 +95,22 @@ export function validateData(root: JsonValue, ruleSet: RuleSet, arrayPath: Path)
     if (actual === undefined && rule.check !== "required" && !rule.required) return;
     report.appliedRules++;
     if (actual === undefined || !passes(actual, compiled)) {
-      report.violations.push({ kind: "field", path: formatPath([...base, ...field]), expected, actual, recordIndex });
+      report.violations.push({ kind: "field", rule, path: formatPath([...base, ...field]), expected, actual, recordIndex });
     }
   }
 
   for (const compiled of rules) {
     if (compiled.rule.scope === "document") check(root, [], compiled);
   }
-  if (!recordRules.length && !groups.length && !counts.length) return report;
+  if (!recordRules.length && !groups.length) return report;
 
   const records = getAt(root, arrayPath);
   if (!Array.isArray(records)) {
-    report.violations.push({ kind: "field", path: formatPath(arrayPath), expected: "Array mit Datensätzen", actual: records });
+    report.violations.push({ kind: "collection", path: formatPath(arrayPath), expected: "Array mit Datensätzen", actual: records });
     return report;
   }
 
   report.totalRecords = records.length;
-  const expectsObjects = recordRules.length > 0 || groups.some((group) => group.rules.length > 0);
   for (const [index, record] of records.entries()) {
     const path = [...arrayPath, index];
     const before = report.violations.length;
@@ -145,30 +119,20 @@ export function validateData(root: JsonValue, ruleSet: RuleSet, arrayPath: Path)
     const object = isObject(record);
     if (object) {
       for (const compiled of recordRules) check(record, path, compiled, index);
-    } else if (expectsObjects) {
-      report.violations.push({ kind: "field", path: formatPath(path), expected: "JSON-Objekt", actual: record, recordIndex: index });
+    } else {
+      report.violations.push({ kind: "record", path: formatPath(path), expected: "JSON-Objekt", actual: record, recordIndex: index });
     }
 
-    countMatches(record, counts);
-    let counted = counts.length > 0;
-    for (const { path: filterPath, rules, counts, summary } of groups) {
+    for (const { path: filterPath, rules, summary } of groups) {
       if (!matches(record, filterPath, summary.filter.equals)) continue;
       summary.matchedRecords++;
-      countMatches(record, counts);
-      counted ||= counts.length > 0;
       if (object) {
         for (const compiled of rules) check(record, path, compiled, index);
       }
     }
 
     if (report.violations.length > before) report.failedRecords++;
-    if (counted || report.appliedRules > appliedBefore || report.violations.length > before) report.checkedRecords++;
-  }
-
-  for (const { result } of [...counts, ...groups.flatMap((group) => group.counts)]) {
-    report.counts.push(result);
-    report.appliedRules++;
-    if (result.actual !== result.expected) report.violations.push(result);
+    if (report.appliedRules > appliedBefore || report.violations.length > before) report.checkedRecords++;
   }
 
   return report;

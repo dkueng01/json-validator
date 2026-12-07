@@ -1,4 +1,4 @@
-import { isJsonValue, jsonType, type JsonType, type JsonValue } from "./json-data";
+import { isJsonValue, type JsonValue } from "./json-data";
 
 export const LIST_MODES = { text: "Textwerte", number: "Zahlen", json: "JSON-Liste" } as const;
 export type ListMode = keyof typeof LIST_MODES;
@@ -6,11 +6,6 @@ export type ListDraft = { mode: ListMode; input: string };
 
 function isTextLine(value: JsonValue): value is string {
   return typeof value === "string" && value.length > 0 && !/[\r\n]/.test(value);
-}
-
-export function listModeForType(type: JsonType | undefined): ListMode {
-  if (type === undefined || type === "string") return "text";
-  return type === "number" ? "number" : "json";
 }
 
 export function listDraft(values: JsonValue[], mode?: ListMode): ListDraft {
@@ -32,7 +27,7 @@ export function readList({ mode, input }: ListDraft, allowEmpty = false): JsonVa
   } else if (mode === "number" && !source.startsWith("[")) {
     values = source ? source.split(/,|\r?\n/).map((token) => token.trim()).filter(Boolean).map((token) => {
       if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(token)) {
-        throw new Error(`„${token}“ ist keine Zahl. Verwende z. B. 840, 940 oder 12.5.`);
+        throw new Error(`„${token}“ ist keine Zahl. Verwende z. B. 1, 2 oder 3.5.`);
       }
       return Number(token);
     }) : [];
@@ -40,15 +35,15 @@ export function readList({ mode, input }: ListDraft, allowEmpty = false): JsonVa
     try {
       values = source ? JSON.parse(source) : [];
     } catch {
-      throw new Error("Gib eine gültige JSON-Liste ein, z. B. [840, 940].");
+      throw new Error("Gib eine gültige JSON-Liste ein, z. B. [1, 2, 3].");
     }
   }
 
   if (!Array.isArray(values) || !values.every(isJsonValue)) {
-    throw new Error("Gib eine gültige JSON-Liste ein, z. B. [840, 940].");
+    throw new Error("Gib eine gültige JSON-Liste ein, z. B. [1, 2, 3].");
   }
   if (mode === "number" && !values.every((value) => typeof value === "number")) {
-    throw new Error("Die Liste braucht Zahlen ohne Anführungszeichen, z. B. [840, 940].");
+    throw new Error("Die Liste braucht Zahlen ohne Anführungszeichen, z. B. [1, 2, 3].");
   }
   if (!allowEmpty && values.length === 0) throw new Error("Gib mindestens einen erlaubten Wert ein.");
   return values;

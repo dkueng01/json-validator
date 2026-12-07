@@ -139,9 +139,7 @@ export function useComparisonDraft(comparison: Comparison | undefined, records: 
     }
     return [...values];
   }, [records, field]);
-  const firstType = suggestions.length ? jsonType(suggestions[0]) : undefined;
-  const inferredType = suggestions.every((value) => jsonType(value) === firstType) ? firstType : undefined;
-  const input = draft ?? emptyValueDraft(inferredType);
+  const input = draft ?? emptyValueDraft();
 
   const matchCount = useMemo(() => {
     if (!field || (input.input === "" && input.type !== "null" && !draft)) return;
@@ -158,7 +156,7 @@ export function useComparisonDraft(comparison: Comparison | undefined, records: 
   }, [draft, field, input, records]);
 
   function read(): Comparison {
-    if (!parsePath(field)) throw new Error("Gib einen gültigen Feldpfad ein, etwa CfgID_s.");
+    if (!parsePath(field)) throw new Error("Gib einen gültigen Feldpfad ein, etwa status.");
     return { field: field.trim(), equals: readValue(input) };
   }
 
@@ -184,7 +182,7 @@ export function ComparisonFields({ id, fieldLabel, valueLabel, fields, draft, co
       <PathField id={`${id}-field`} label={fieldLabel} value={field} options={fields} onChange={(next) => {
         setField(next);
         onChange();
-      }} placeholder="z. B. CfgID_s" container={container} />
+      }} placeholder="z. B. status" container={container} />
       {suggestions.length > 0 && (
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-suggestion`}>Wert aus geladenen Daten übernehmen</Label>

@@ -33,10 +33,9 @@ const LAYOUT_CLASSES: Record<WorkspaceLayout, string> = {
 
 function runChecks(parsed: ReturnType<typeof parseJson>, ruleSet: RuleSet): Outcome {
   if (!parsed.ok) return { error: parsed.error };
-  const groupedRules = ruleSet.groups.some((group) => group.rules.length > 0 || group.countRules.length > 0);
-  const hasCountRules = ruleSet.countRules.length > 0;
-  if (!ruleSet.rules.length && !groupedRules && !hasCountRules) return { error: "Füge mindestens eine Regel hinzu oder lade einen Regelsatz." };
-  const byRecord = groupedRules || hasCountRules || ruleSet.rules.some(isRecordRule);
+  const groupedRules = ruleSet.groups.some((group) => group.rules.length > 0);
+  if (!ruleSet.rules.length && !groupedRules) return { error: "Füge mindestens eine Regel hinzu oder lade einen Regelsatz." };
+  const byRecord = groupedRules || ruleSet.rules.some(isRecordRule);
   const arrayPath = byRecord ? parsePath(ruleSet.arrayPath) : [];
   if (!arrayPath) return { error: "Gib für die Datensatzregeln einen gültigen Array-Pfad an." };
   const value = byRecord ? getAt(parsed.value, arrayPath) : undefined;

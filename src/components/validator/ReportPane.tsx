@@ -1,12 +1,13 @@
-import { useMemo, useState } from "react";
-import { CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, ClipboardCheck, Clock3, Download, Play } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, ClipboardCheck, Clock3, Download, Play, Plus, X } from "lucide-react";
 import { PaneHeader } from "@/components/validator/PaneHeader";
 import { PathField } from "@/components/validator/RuleFields";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { downloadJson, fileSlug } from "@/lib/download-json";
-import { displayValue, JSON_TYPES, jsonType, parsePath, suggestPaths, type Path } from "@/lib/json-data";
-import { exportReport, identificationValue, type ReportRun } from "@/lib/report";
+import { downloadFile, downloadJson, fileSlug } from "@/lib/download-file";
+import { displayValue, JSON_TYPES, jsonType, parsePath, suggestPaths } from "@/lib/json-data";
+import { getIdentifications, type IdentificationField, type ReportRun } from "@/lib/report";
+import { exportReport, reportToCsv } from "@/lib/report-export";
 import { describeComparison } from "@/lib/rules";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +15,11 @@ export type Outcome = ReportRun | { error: string };
 
 const PAGE_SIZE = 50;
 const number = new Intl.NumberFormat("de");
+type FieldDraft = { id: number; value: string };
+
+function fieldInputId(id: number) {
+  return `report-identification-${id}`;
+}
 
 export function ReportPane({ outcome, stale, onRun, onHide }: {
   outcome: Outcome;
@@ -21,19 +27,50 @@ export function ReportPane({ outcome, stale, onRun, onHide }: {
   onRun: () => void;
   onHide: () => void;
 }) {
-  const [field, setField] = useState<string | undefined>();
+  const [drafts, setDrafts] = useState<FieldDraft[]>();
   const [exportError, setExportError] = useState<Outcome | null>(null);
+  const nextId = useRef(1);
+  const focusField = useRef<number | null>(null);
   const run = "report" in outcome ? outcome : null;
   const fields = useMemo(() => run ? suggestPaths(run.records, "fields") : [], [run]);
-  const defaultField = fields.includes("matnr") ? "matnr" : fields.includes("id") ? "id" : "";
-  const identificationField = run?.report.totalRecords != null ? field ?? defaultField : "";
-  const identificationPath = parsePath(identificationField);
-  const invalid = identificationField.trim() !== "" && !identificationPath;
+  const activeDrafts = drafts ?? [{ id: 0, value: fields.includes("id") ? "id" : "" }];
+  const showFields = run?.report.totalRecords != null;
+  const rows = showFields ? activeDrafts.map((draft) => {
+    const field = draft.value.trim();
+    const path = parsePath(field);
+    return { ...draft, field, path, invalid: field !== "" && path === null };
+  }) : [];
+  const identificationFields = rows.flatMap(({ field, path }) => path ? [{ field, path }] : []);
+  const invalid = rows.some((row) => row.invalid);
 
-  function download() {
+  useEffect(() => {
+    if (focusField.current === null) return;
+    document.getElementById(fieldInputId(focusField.current))?.focus();
+    focusField.current = null;
+  }, [drafts]);
+
+  function addField() {
+    const id = nextId.current++;
+    focusField.current = id;
+    setDrafts([...activeDrafts, { id, value: "" }]);
+  }
+
+  function removeField(index: number) {
+    const next = activeDrafts.filter((_, position) => position !== index);
+    focusField.current = next[Math.min(index, next.length - 1)].id;
+    setDrafts(next);
+  }
+
+  function download(format: "json" | "csv") {
     if (!run || stale || invalid) return;
     try {
-      downloadJson(`${fileSlug(run.ruleSetName, "pruefbericht")}-fehlerliste.json`, exportReport(run, identificationField, identificationPath));
+      const report = exportReport(run, identificationFields);
+      const name = `${fileSlug(run.ruleSetName, "data")}-validation-report`;
+      if (format === "json") {
+        downloadJson(`${name}.json`, report);
+      } else {
+        downloadFile(`${name}.csv`, reportToCsv(report, identificationFields), "text/csv;charset=utf-8");
+      }
       setExportError(null);
     } catch {
       setExportError(outcome);
@@ -43,8 +80,11 @@ export function ReportPane({ outcome, stale, onRun, onHide }: {
   return (
     <section aria-label="Prüfbericht" className="flex h-full min-h-0 flex-col overflow-hidden rounded-md border bg-background shadow-sm">
       <PaneHeader label="Prüfbericht" onHide={onHide}>
-        <Button type="button" size="xs" variant="outline" aria-label="Fehlerliste als JSON herunterladen" onClick={download} disabled={!run || stale || invalid}>
-          <Download aria-hidden="true" /> Fehlerliste JSON
+        <Button type="button" size="xs" variant="outline" aria-label="Fehlerliste als JSON herunterladen" title="Fehlerliste als JSON herunterladen" onClick={() => download("json")} disabled={!run || stale || invalid}>
+          <Download aria-hidden="true" /> JSON
+        </Button>
+        <Button type="button" size="xs" variant="outline" aria-label="Fehlerliste als CSV herunterladen" title="Fehlerliste als CSV herunterladen" onClick={() => download("csv")} disabled={!run || stale || invalid}>
+          <Download aria-hidden="true" /> CSV
         </Button>
         <Button type="button" size="xs" onClick={onRun}><Play aria-hidden="true" /> Prüfen</Button>
       </PaneHeader>
@@ -53,19 +93,37 @@ export function ReportPane({ outcome, stale, onRun, onHide }: {
           <Clock3 aria-hidden="true" className="size-3.5" /> Daten oder Regeln wurden geändert. Erneut prüfen.
         </p>
       )}
-      {run && run.report.totalRecords !== null && (
-        <div className="shrink-0 border-b bg-muted/20 px-3.5 py-2">
-          <PathField
-            id="report-identification"
-            label="Identifikationsfeld"
-            options={fields}
-            value={identificationField}
-            onChange={setField}
-            invalid={invalid}
-            compact
-            placeholder="z. B. matnr, id oder title"
-          />
-          {invalid && <p id="report-identification-error" className="mt-1 text-xs text-destructive">Gib einen gültigen Feldpfad ein.</p>}
+      {showFields && (
+        <div className="flex shrink-0 flex-wrap items-start gap-x-2 gap-y-1 border-b bg-muted/20 px-3 py-1.5">
+          <div className="grid max-h-32 min-w-[min(100%,16rem)] flex-1 gap-1.5 overflow-auto p-0.5">
+            {rows.map(({ id, value, invalid }, index) => {
+              const inputId = fieldInputId(id);
+              const label = rows.length > 1 ? `Identifikationsfeld ${index + 1}` : "Identifikationsfeld";
+              return (
+                <div key={id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-1">
+                  <PathField
+                    id={inputId}
+                    label={label}
+                    options={fields}
+                    value={value}
+                    onChange={(value) => setDrafts(activeDrafts.map((draft) => draft.id === id ? { id, value } : draft))}
+                    invalid={invalid}
+                    compact
+                    placeholder="z. B. id oder name"
+                  />
+                  {rows.length > 1 && (
+                    <Button type="button" size="icon-sm" variant="ghost" className="text-muted-foreground" aria-label={`${label} entfernen`} onClick={() => removeField(index)}>
+                      <X aria-hidden="true" />
+                    </Button>
+                  )}
+                  {invalid && <p id={`${inputId}-error`} className="col-span-full mt-1 text-xs text-destructive">Gib einen gültigen Feldpfad ein.</p>}
+                </div>
+              );
+            })}
+          </div>
+          <Button type="button" size="xs" variant="outline" className="mt-0.5 h-8" aria-label="Identifikationsfeld hinzufügen" onClick={addField}>
+            <Plus aria-hidden="true" /> Feld hinzufügen
+          </Button>
         </div>
       )}
       {exportError === outcome && <p role="alert" className="border-b px-3.5 py-2 text-xs text-destructive">Die Fehlerliste konnte nicht exportiert werden.</p>}
@@ -75,25 +133,24 @@ export function ReportPane({ outcome, stale, onRun, onHide }: {
           <p>{outcome.error}</p>
         </div>
       ) : (
-        <ReportContents run={outcome} stale={stale} identificationPath={identificationPath} />
+        <ReportContents run={outcome} stale={stale} identificationFields={identificationFields} />
       )}
     </section>
   );
 }
 
-function ReportContents({ run, stale, identificationPath }: { run: ReportRun; stale: boolean; identificationPath: Path | null }) {
+function ReportContents({ run, stale, identificationFields }: { run: ReportRun; stale: boolean; identificationFields: IdentificationField[] }) {
   const { report, records } = run;
   const [paging, setPaging] = useState({ report, index: 0 });
   const page = paging.report === report ? paging.index : 0;
   const count = report.violations.length;
   const pages = Math.ceil(count / PAGE_SIZE);
   const offset = page * PAGE_SIZE;
-  const empty = !count && report.totalRecords === 0 && !report.counts.length;
+  const empty = !count && report.totalRecords === 0;
   const skipped = !count && !report.appliedRules && !empty;
   const passed = !count && !empty && !skipped;
   const StatusIcon = count ? CircleAlert : passed ? CheckCircle2 : ClipboardCheck;
   const label = count ? "Verstöße gefunden" : empty ? "Keine Datensätze" : skipped ? "Keine Regeln angewendet" : "Prüfung bestanden";
-  const successfulCounts = report.counts.filter((result) => result.expected === result.actual);
 
   return (
     <>
@@ -126,20 +183,6 @@ function ReportContents({ run, stale, identificationPath }: { run: ReportRun; st
         </ul>
       )}
 
-      {successfulCounts.length > 0 && (
-        <ul aria-label="Erfüllte Anzahlprüfungen" className="max-h-24 shrink-0 divide-y overflow-auto border-b px-3.5 text-xs">
-          {successfulCounts.map(({ match, group, actual }, index) => (
-            <li key={index} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-1.5">
-              <span className="min-w-0 wrap-anywhere">
-                {group && <code className="text-muted-foreground">{describeComparison(group)} · </code>}
-                <code>{describeComparison(match)}</code>
-              </span>
-              <span className="tabular-nums text-muted-foreground">{number.format(actual)} {actual === 1 ? "Datensatz" : "Datensätze"}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-
       {count ? (
         <div role="region" aria-label="Verstöße" tabIndex={0} className="min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset">
           <table className="w-full table-fixed border-separate border-spacing-0 text-left text-sm">
@@ -153,28 +196,28 @@ function ReportContents({ run, stale, identificationPath }: { run: ReportRun; st
             <tbody>
               {report.violations.slice(offset, offset + PAGE_SIZE).map((violation, index) => {
                 const { path, expected, actual } = violation;
-                const identification = identificationValue(violation, records, identificationPath);
-                const label = identification === undefined ? undefined : typeof identification === "string" ? identification : displayValue(identification);
+                const identifiers = getIdentifications(violation, records, identificationFields) ?? [];
                 const found = displayValue(actual);
                 return (
                   <tr key={offset + index} className="align-top hover:bg-muted/40">
                     <td className="border-b px-3 py-2.5 font-mono text-xs break-all text-foreground">
-                      {violation.kind === "count" && (
-                        <>
-                          <span className="mb-0.5 block font-medium">{describeComparison(violation.match)}</span>
-                          {violation.group && <span className="mb-0.5 block text-muted-foreground">{describeComparison(violation.group)}</span>}
-                        </>
+                      {identifiers.length > 0 && (
+                        <dl className="mb-0.5 grid gap-0.5">
+                          {identifiers.map(({ field, value, missing }, index) => (
+                            <div key={index} className="flex flex-wrap gap-x-1.5 wrap-anywhere">
+                              <dt className="text-muted-foreground">{field}</dt>
+                              <dd className={cn("min-w-0 font-medium", missing && "font-normal text-muted-foreground")}>
+                                {missing ? "Feld fehlt" : typeof value === "string" && value ? value : displayValue(value)}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
                       )}
-                      {label !== undefined && <span className="mb-0.5 block font-medium wrap-anywhere">{label}</span>}
-                      <span className={cn((label !== undefined || violation.kind === "count") && "text-muted-foreground")}>{path}</span>
+                      <span className={cn(identifiers.length > 0 && "text-muted-foreground")}>{path}</span>
                     </td>
+                    <td className="border-b px-3 py-2.5 text-xs wrap-anywhere">{expected}</td>
                     <td className="border-b px-3 py-2.5 text-xs wrap-anywhere">
-                      {typeof expected === "number" ? `${number.format(expected)} ${expected === 1 ? "Datensatz" : "Datensätze"}` : expected}
-                    </td>
-                    <td className="border-b px-3 py-2.5 text-xs wrap-anywhere">
-                      {violation.kind === "count" ? (
-                        <span className="font-mono">{number.format(violation.actual)} {violation.actual === 1 ? "Datensatz" : "Datensätze"}</span>
-                      ) : actual === undefined ? (
+                      {actual === undefined ? (
                         <span className="text-destructive">Feld fehlt</span>
                       ) : (
                         <>

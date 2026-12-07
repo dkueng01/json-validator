@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { ChevronRight, Plus, X } from "lucide-react";
-import { emptyValueDraft, PathField, readValue, SelectInput, valueDraft, ValueField, type ValueDraft } from "@/components/validator/RuleFields";
+import { PathField, readValue, SelectInput, valueDraft, ValueField } from "@/components/validator/RuleFields";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -8,50 +8,36 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { JSON_TYPES, jsonType, parsePath, valuesAt, type JsonType, type JsonValue } from "@/lib/json-data";
-import { changeListMode, listDraft, listModeForType, LIST_MODES, readList, type ListDraft } from "@/lib/rule-values";
+import { JSON_TYPES, parsePath, type JsonType } from "@/lib/json-data";
+import { changeListMode, listDraft, LIST_MODES, readList } from "@/lib/rule-values";
 import { CHECK_LABELS, isRule, type Check, type Rule, type RuleScope } from "@/lib/rules";
 
 const LIST_HINTS = {
   text: "Ein Textwert pro Zeile. Anführungszeichen werden als Teil des Texts gespeichert.",
   number: "Trenne Zahlen mit Kommas oder Zeilenumbrüchen. Dezimalzahlen verwenden einen Punkt.",
-  json: "Verwende ein JSON-Array für gemischte Typen, etwa [840, \"TL940\"].",
+  json: "Verwende ein JSON-Array für gemischte Typen, etwa [1, \"active\"].",
 } as const;
 
-const LIST_EXAMPLES = { text: "TL840\nTL940", number: "840, 940", json: '[840, "TL940"]' } as const;
-
-function fieldType(roots: JsonValue[], field: string, arrayItems: boolean): JsonType | undefined {
-  let type: JsonType | undefined;
-  for (const value of valuesAt(roots, field)) {
-    const entries = arrayItems ? (Array.isArray(value) ? value : []) : [value];
-    for (const entry of entries) {
-      const current = jsonType(entry);
-      if (type !== undefined && type !== current) return;
-      type = current;
-    }
-  }
-  return type;
-}
+const LIST_EXAMPLES = { text: "active\npending", number: "1, 2, 3", json: '[1, "active"]' } as const;
 
 type RuleDialogProps = {
   rule?: Rule;
   scope: RuleScope;
   targetLabel: string;
   fields: string[];
-  roots: JsonValue[];
   onCancel: () => void;
   onSave: (rule: Rule) => void;
   onCloseFocus: () => void;
 };
 
-export function RuleDialog({ rule, scope, targetLabel, fields, roots, onCancel, onSave, onCloseFocus }: RuleDialogProps) {
+export function RuleDialog({ rule, scope, targetLabel, fields, onCancel, onSave, onCloseFocus }: RuleDialogProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const [field, setField] = useState(rule?.field ?? "");
   const [check, setCheck] = useState<Check>(rule?.check ?? "oneOf");
   const [required, setRequired] = useState(rule && rule.check !== "required" ? Boolean(rule.required) : true);
-  const [typeDraft, setType] = useState<JsonType | undefined>(rule?.check === "type" ? rule.value : undefined);
-  const [valueInput, setValue] = useState<ValueDraft | undefined>(() => rule?.check === "equals" || rule?.check === "arrayContains" ? valueDraft(rule.value) : undefined);
-  const [listInput, setList] = useState<ListDraft | undefined>(() => rule?.check === "oneOf" || rule?.check === "arrayOnly" ? listDraft(rule.values) : undefined);
+  const [type, setType] = useState<JsonType>(rule?.check === "type" ? rule.value : "string");
+  const [value, setValue] = useState(() => valueDraft(rule?.check === "equals" || rule?.check === "arrayContains" ? rule.value : undefined));
+  const [list, setList] = useState(() => listDraft(rule?.check === "oneOf" || rule?.check === "arrayOnly" ? rule.values : []));
   const [text, setText] = useState(rule?.check === "containsText" ? rule.text : "");
   const [min, setMin] = useState(rule?.check === "range" ? String(rule.min ?? "") : "");
   const [max, setMax] = useState(rule?.check === "range" ? String(rule.max ?? "") : "");
@@ -59,15 +45,8 @@ export function RuleDialog({ rule, scope, targetLabel, fields, roots, onCancel, 
   const [itemValue, setItemValue] = useState(() => valueDraft(rule?.check === "arrayObject" ? rule.item.equals : ""));
   const [hasCondition, setHasCondition] = useState(Boolean(rule?.when));
   const [conditionField, setConditionField] = useState(rule?.when?.field ?? "");
-  const [conditionValue, setConditionValue] = useState<ValueDraft | undefined>(() => rule?.when ? valueDraft(rule.when.equals) : undefined);
+  const [conditionValue, setConditionValue] = useState(() => valueDraft(rule?.when?.equals));
   const [error, setError] = useState("");
-
-  const arrayItems = check === "arrayContains" || check === "arrayOnly";
-  const observedType = useMemo(() => fieldType(roots, field, arrayItems), [roots, field, arrayItems]);
-  const observedConditionType = useMemo(() => fieldType(roots, conditionField, false), [roots, conditionField]);
-  const type = typeDraft ?? observedType ?? "string";
-  const value = valueInput ?? emptyValueDraft(observedType);
-  const list = listInput ?? { mode: listModeForType(observedType), input: "" };
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -80,7 +59,7 @@ export function RuleDialog({ rule, scope, targetLabel, fields, roots, onCancel, 
         scope,
         field: field.trim(),
         required: check !== "required" && required ? true : undefined,
-        when: hasCondition ? { field: conditionField.trim(), equals: readValue(conditionValue ?? emptyValueDraft(observedConditionType)) } : undefined,
+        when: hasCondition ? { field: conditionField.trim(), equals: readValue(conditionValue) } : undefined,
       };
       let next: Rule;
       switch (check) {
@@ -120,7 +99,7 @@ export function RuleDialog({ rule, scope, targetLabel, fields, roots, onCancel, 
         </DialogHeader>
         <form onSubmit={save} onChange={() => { if (error) setError(""); }} className="flex min-h-0 flex-1 flex-col">
           <div className="grid gap-4 overflow-y-auto p-4">
-            <PathField id="rule-field" label="Feld" value={field} options={fields} onChange={setField} placeholder={scope === "record" ? "z. B. CFLength_i" : "z. B. $.source"} container={dialog} />
+            <PathField id="rule-field" label="Feld" value={field} options={fields} onChange={setField} placeholder={scope === "record" ? "z. B. status" : "z. B. $.source"} container={dialog} />
             <div className="grid gap-1.5">
               <Label htmlFor="rule-check">Prüfung</Label>
               <SelectInput id="rule-check" value={check} options={CHECK_LABELS} onValueChange={(next) => { setCheck(next); setError(""); }} />
@@ -151,7 +130,6 @@ export function RuleDialog({ rule, scope, targetLabel, fields, roots, onCancel, 
                   <Label htmlFor="rule-list">Erlaubte Werte</Label>
                   <Textarea id="rule-list" rows={3} spellCheck={false} aria-describedby="rule-list-hint" className="min-h-20 font-mono" placeholder={LIST_EXAMPLES[list.mode]} value={list.input} onChange={(event) => setList({ ...list, input: event.currentTarget.value })} />
                   <p id="rule-list-hint" className="text-xs text-muted-foreground">{LIST_HINTS[list.mode]}</p>
-                  {observedType && <p className="text-xs text-muted-foreground">{arrayItems ? "Typ der Array-Einträge" : "Typ im geladenen JSON"} <span className="font-medium text-foreground">{JSON_TYPES[observedType]}</span></p>}
                 </div>
               </div>
             )}
@@ -200,7 +178,7 @@ export function RuleDialog({ rule, scope, targetLabel, fields, roots, onCancel, 
                   <div className="grid gap-2 rounded-md border bg-muted/20 p-3">
                     <p className="text-xs text-muted-foreground">Diese Regel wird nur geprüft, wenn das Filterfeld exakt den Filterwert enthält.</p>
                     <PathField id="condition-field" label="Zusätzliches Filterfeld" value={conditionField} options={fields} onChange={setConditionField} container={dialog} />
-                    <ValueField id="condition-value" label="Filterwert" value={conditionValue ?? emptyValueDraft(observedConditionType)} onChange={setConditionValue} />
+                    <ValueField id="condition-value" label="Filterwert" value={conditionValue} onChange={setConditionValue} />
                     <Button type="button" size="xs" variant="ghost" className="justify-self-start" onClick={() => { setHasCondition(false); setError(""); }}>Filter entfernen</Button>
                   </div>
                 ) : (
