@@ -17,6 +17,7 @@ const MIN_WIDTHS = { input: 176, rules: 192, output: 224 };
 const MIN_HEIGHTS = { input: 144, rules: 240, output: 304 };
 const DEFAULT_ROW_HEIGHT_REM = 21;
 const KEYBOARD_STEP = 24;
+const HANDLE_HOVER_DELAY = 200;
 
 type Axis = "x" | "y";
 type Track = { id: WorkspaceTrack; panes: WorkspacePane[] };
@@ -34,6 +35,10 @@ type Drag = {
   pointerId: number;
   origin: number;
   lengths: number[];
+};
+type HandleHover = {
+  handle: HTMLDivElement;
+  timeout?: number;
 };
 
 function trackWeight(sizes: WorkspaceSizes, group: WorkspaceSizeGroup, track: WorkspaceTrack) {
@@ -100,6 +105,7 @@ type ResizableGridProps = {
 export function ResizableGrid({ view, onSizesChange, content }: ResizableGridProps) {
   const paneElements = useRef<Partial<Record<WorkspacePane, HTMLDivElement | null>>>({});
   const drag = useRef<Drag | null>(null);
+  const hover = useRef<HandleHover | null>(null);
   const [dragSizes, setDragSizes] = useState<WorkspaceSizes | null>(null);
 
   const cancelDrag = useCallback(() => {
@@ -111,15 +117,45 @@ export function ResizableGrid({ view, onSizesChange, content }: ResizableGridPro
     if (active.handle.hasPointerCapture(active.pointerId)) active.handle.releasePointerCapture(active.pointerId);
   }, []);
 
+  const clearHandleHover = useCallback(() => {
+    const active = hover.current;
+    if (!active) return;
+
+    window.clearTimeout(active.timeout);
+    delete active.handle.dataset.resizeReady;
+    hover.current = null;
+  }, []);
+
   useEffect(() => {
-    window.addEventListener("blur", cancelDrag);
-    window.addEventListener("resize", cancelDrag);
+    function cancelInteraction() {
+      cancelDrag();
+      clearHandleHover();
+    }
+
+    window.addEventListener("blur", cancelInteraction);
+    window.addEventListener("resize", cancelInteraction);
     return () => {
-      window.removeEventListener("blur", cancelDrag);
-      window.removeEventListener("resize", cancelDrag);
+      window.removeEventListener("blur", cancelInteraction);
+      window.removeEventListener("resize", cancelInteraction);
       cancelDrag();
     };
-  }, [cancelDrag, view]);
+  }, [cancelDrag, clearHandleHover, view]);
+
+  useEffect(() => clearHandleHover, [clearHandleHover, view.layout, view.panes, view.showIntro]);
+
+  function showHandle(event: PointerEvent<HTMLDivElement>, delay = HANDLE_HOVER_DELAY) {
+    if (event.pointerType !== "mouse") return;
+
+    clearHandleHover();
+    const handle = event.currentTarget;
+    if (delay === 0) {
+      handle.dataset.resizeReady = "";
+      hover.current = { handle };
+    } else {
+      const timeout = window.setTimeout(() => { handle.dataset.resizeReady = ""; }, delay);
+      hover.current = { handle, timeout };
+    }
+  }
 
   const tracks = paneIds.filter((pane) => view.panes[pane]).map((pane) => ({ id: pane, panes: [pane] }));
   const leftTracks = tracks.filter((track) => track.id !== "output");
@@ -166,6 +202,7 @@ export function ResizableGrid({ view, onSizesChange, content }: ResizableGridPro
     const handle = event.currentTarget;
     handle.setPointerCapture(event.pointerId);
     drag.current = { handle, pointerId: event.pointerId, origin: pointerPosition(event, split), lengths };
+    showHandle(event, 0);
   }
 
   function updateDrag(event: PointerEvent<HTMLDivElement>, split: Split, commit: boolean) {
@@ -241,6 +278,8 @@ export function ResizableGrid({ view, onSizesChange, content }: ResizableGridPro
                 aria-orientation={isColumn ? "vertical" : "horizontal"}
                 aria-controls={[...before.panes, ...after.panes].map(paneId).join(" ")}
                 aria-valuenow={position}
+                onPointerEnter={(event) => showHandle(event)}
+                onPointerLeave={(event) => { if (hover.current?.handle === event.currentTarget) clearHandleHover(); }}
                 onPointerDown={(event) => startDrag(event, split)}
                 onPointerMove={(event) => updateDrag(event, split, false)}
                 onPointerUp={(event) => updateDrag(event, split, true)}
@@ -249,14 +288,16 @@ export function ResizableGrid({ view, onSizesChange, content }: ResizableGridPro
                 onKeyDown={(event) => resizeWithKeyboard(event, split)}
                 className={cn(
                   "group absolute z-10 grid touch-none place-items-center rounded-sm outline-none select-none",
-                  isColumn ? "inset-y-0 right-full w-3 cursor-col-resize" : "inset-x-0 bottom-full h-3 cursor-row-resize",
+                  isColumn
+                    ? "inset-y-0 right-full w-3 data-[resize-ready]:cursor-col-resize"
+                    : "inset-x-0 bottom-full h-3 data-[resize-ready]:cursor-row-resize",
                   split.className,
                 )}
               >
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "pointer-events-none rounded-full bg-muted-foreground/45 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
+                    "pointer-events-none rounded-full bg-muted-foreground/45 opacity-0 group-data-[resize-ready]:opacity-100 group-focus-visible:opacity-100",
                     isColumn ? "h-8 w-1" : "h-1 w-8",
                   )}
                 />
