@@ -163,9 +163,7 @@ export function ResizableGrid({ view, onSizesChange, content }: ResizableGridPro
     const lengths = measureTracks(split);
     if (lengths.some((length) => length === 0)) return;
 
-    event.preventDefault();
     const handle = event.currentTarget;
-    handle.focus({ preventScroll: true });
     handle.setPointerCapture(event.pointerId);
     drag.current = { handle, pointerId: event.pointerId, origin: pointerPosition(event, split), lengths };
   }
@@ -250,7 +248,7 @@ export function ResizableGrid({ view, onSizesChange, content }: ResizableGridPro
                 onLostPointerCapture={(event) => { if (drag.current?.pointerId === event.pointerId) cancelDrag(); }}
                 onKeyDown={(event) => resizeWithKeyboard(event, split)}
                 className={cn(
-                  "group absolute z-10 grid touch-none place-items-center rounded-sm outline-none",
+                  "group absolute z-10 grid touch-none place-items-center rounded-sm outline-none select-none",
                   isColumn ? "inset-y-0 right-full w-3 cursor-col-resize" : "inset-x-0 bottom-full h-3 cursor-row-resize",
                   split.className,
                 )}
@@ -258,7 +256,7 @@ export function ResizableGrid({ view, onSizesChange, content }: ResizableGridPro
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "pointer-events-none rounded-full bg-muted-foreground/45 group-hover:bg-foreground/65 group-focus-visible:bg-foreground/80",
+                    "pointer-events-none rounded-full bg-muted-foreground/45 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
                     isColumn ? "h-8 w-1" : "h-1 w-8",
                   )}
                 />
