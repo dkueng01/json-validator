@@ -9,9 +9,10 @@ import { JsonToolsMenu } from "@/components/JsonToolsMenu";
 import { ReportPane, type Outcome } from "@/components/validator/ReportPane";
 import { RulesPane } from "@/components/validator/RulesPane";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { EXAMPLE_INPUT, EXAMPLE_RULE_SET } from "@/lib/example";
 import { getAt, parseJson, parsePath, suggestPaths } from "@/lib/json-data";
-import type { RuleSet } from "@/lib/rules";
+import { isRecordRule, type RuleSet } from "@/lib/rules";
 import { cn } from "@/lib/utils";
 import { validateData } from "@/lib/validate";
 import {
@@ -32,11 +33,19 @@ const LAYOUT_CLASSES: Record<WorkspaceLayout, string> = {
 
 function runChecks(parsed: ReturnType<typeof parseJson>, ruleSet: RuleSet): Outcome {
   if (!parsed.ok) return { error: parsed.error };
-  if (!ruleSet.rules.length) return { error: "Füge mindestens eine Regel hinzu oder lade einen Regelsatz." };
-  const byRecord = ruleSet.rules.some((rule) => rule.scope === "record");
+  const groupedRules = ruleSet.groups.some((group) => group.rules.length > 0 || group.countRules.length > 0);
+  const hasCountRules = ruleSet.countRules.length > 0;
+  if (!ruleSet.rules.length && !groupedRules && !hasCountRules) return { error: "Füge mindestens eine Regel hinzu oder lade einen Regelsatz." };
+  const byRecord = groupedRules || hasCountRules || ruleSet.rules.some(isRecordRule);
   const arrayPath = byRecord ? parsePath(ruleSet.arrayPath) : [];
   if (!arrayPath) return { error: "Gib für die Datensatzregeln einen gültigen Array-Pfad an." };
-  return { report: validateData(parsed.value, ruleSet, arrayPath) };
+  const value = byRecord ? getAt(parsed.value, arrayPath) : undefined;
+  return {
+    report: validateData(parsed.value, ruleSet, arrayPath),
+    records: Array.isArray(value) ? value : [],
+    ruleSetName: ruleSet.name,
+    arrayPath: ruleSet.arrayPath,
+  };
 }
 
 export default function JsonValidatorPage() {
@@ -60,11 +69,10 @@ export default function JsonValidatorPage() {
 
   const parsed = useMemo(() => parseJson(input), [input]);
   const arrays = useMemo(() => parsed.ok ? suggestPaths([parsed.value], "arrays") : [], [parsed]);
-  const documentFields = useMemo(() => parsed.ok ? suggestPaths([parsed.value], "fields") : [], [parsed]);
-  const recordFields = useMemo(() => {
+  const records = useMemo(() => {
     const path = parsePath(ruleSet.arrayPath);
     const value = parsed.ok && path ? getAt(parsed.value, path) : undefined;
-    return Array.isArray(value) ? suggestPaths(value, "fields") : [];
+    return Array.isArray(value) ? value : [];
   }, [parsed, ruleSet.arrayPath]);
   const inputSize = useMemo(() => new TextEncoder().encode(input).length, [input]);
   const inputError = inputFileError ?? (!parsed.ok && input.trim() ? parsed.error : null);
@@ -142,7 +150,7 @@ export default function JsonValidatorPage() {
           "min-h-0 flex-1 auto-rows-[minmax(21rem,1fr)] grid-cols-1 gap-3",
           paneCount > 0 ? "grid" : "hidden",
           LAYOUT_CLASSES[layout],
-          layout === "output" && (paneCount === 3 ? "md:grid-rows-[minmax(13rem,2fr)_minmax(17rem,3fr)]" : "md:grid-rows-[minmax(18rem,1fr)]")
+          layout === "output" && (paneCount === 3 ? "md:grid-rows-[minmax(13rem,2fr)_minmax(20rem,3fr)]" : "md:grid-rows-[minmax(18rem,1fr)]")
         )}>
           <div className="min-h-0 min-w-0" hidden={!panes.input}>
             <CodeEditor
@@ -155,7 +163,7 @@ export default function JsonValidatorPage() {
               metaInfo={<span>{(inputSize / 1000).toFixed(2)} KB</span>}
               actions={(
                 <>
-                  <input ref={inputFile} type="file" accept=".json,application/json" className="hidden" onChange={loadInput} />
+                  <Input ref={inputFile} type="file" accept=".json,application/json" className="hidden" onChange={loadInput} aria-label="JSON-Datei" />
                   <Button type="button" size="xs" variant="outline" onClick={() => inputFile.current?.click()} aria-label="JSON-Datei öffnen">
                     <FileUp aria-hidden="true" /> Datei
                   </Button>
@@ -166,7 +174,7 @@ export default function JsonValidatorPage() {
             />
           </div>
           <div className="min-h-0 min-w-0" hidden={!panes.rules}>
-            <RulesPane ruleSet={ruleSet} arrays={arrays} documentFields={documentFields} recordFields={recordFields} onChange={setRuleSet} onHide={() => hidePane("rules")} />
+            <RulesPane ruleSet={ruleSet} arrays={arrays} root={parsed.ok ? parsed.value : undefined} records={records} onChange={setRuleSet} onHide={() => hidePane("rules")} />
           </div>
           <div className={cn("min-h-0 min-w-0", layout === "output" && "md:col-start-2 md:row-span-full")} hidden={!panes.output}>
             <ReportPane outcome={run.outcome} stale={stale} onRun={() => setRun({ input, ruleSet, outcome: runChecks(parsed, ruleSet) })} onHide={() => hidePane("output")} />

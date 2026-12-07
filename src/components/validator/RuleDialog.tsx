@@ -1,156 +1,86 @@
-import { useState, type FormEvent } from "react";
-import { X } from "lucide-react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
+import { ChevronRight, Plus, X } from "lucide-react";
+import { emptyValueDraft, PathField, readValue, SelectInput, valueDraft, ValueField, type ValueDraft } from "@/components/validator/RuleFields";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { displayValue, isJsonValue, JSON_TYPES, jsonType, parsePath, type JsonType, type JsonValue } from "@/lib/json-data";
+import { JSON_TYPES, jsonType, parsePath, valuesAt, type JsonType, type JsonValue } from "@/lib/json-data";
+import { changeListMode, listDraft, listModeForType, LIST_MODES, readList, type ListDraft } from "@/lib/rule-values";
 import { CHECK_LABELS, isRule, type Check, type Rule, type RuleScope } from "@/lib/rules";
 
-type ValueDraft = { type: JsonType; input: string };
-type ListDraft = { mode: "text" | "json"; input: string };
+const LIST_HINTS = {
+  text: "Ein Textwert pro Zeile. Anführungszeichen werden als Teil des Texts gespeichert.",
+  number: "Trenne Zahlen mit Kommas oder Zeilenumbrüchen. Dezimalzahlen verwenden einen Punkt.",
+  json: "Verwende ein JSON-Array für gemischte Typen, etwa [840, \"TL940\"].",
+} as const;
 
-function toValueDraft(value: JsonValue = ""): ValueDraft {
-  const type = jsonType(value);
-  return { type, input: typeof value === "string" ? value : displayValue(value) };
-}
+const LIST_EXAMPLES = { text: "TL840\nTL940", number: "840, 940", json: '[840, "TL940"]' } as const;
 
-function toListDraft(values: JsonValue[] = []): ListDraft {
-  return values.every((value) => typeof value === "string" && value.length > 0 && !/[\r\n]/.test(value))
-    ? { mode: "text", input: values.join("\n") }
-    : { mode: "json", input: JSON.stringify(values, null, 2) };
-}
-
-function readValue({ type, input }: ValueDraft): JsonValue {
-  if (type === "string") return input;
-  if (type === "null") return null;
-  if (type === "boolean") return input === "true";
-  if (type === "number") {
-    const number = Number(input);
-    if (input.trim() && Number.isFinite(number)) return number;
-    throw new Error("Gib eine gültige Zahl ein.");
+function fieldType(roots: JsonValue[], field: string, arrayItems: boolean): JsonType | undefined {
+  let type: JsonType | undefined;
+  for (const value of valuesAt(roots, field)) {
+    const entries = arrayItems ? (Array.isArray(value) ? value : []) : [value];
+    for (const entry of entries) {
+      const current = jsonType(entry);
+      if (type !== undefined && type !== current) return;
+      type = current;
+    }
   }
-
-  try {
-    const value: unknown = JSON.parse(input);
-    if (isJsonValue(value) && jsonType(value) === type) return value;
-  } catch {
-    // Show the same guidance for a syntax error or an incompatible type.
-  }
-  throw new Error(type === "array" ? "Gib ein gültiges JSON-Array ein." : "Gib ein gültiges JSON-Objekt ein.");
-}
-
-function readList({ mode, input }: ListDraft): JsonValue[] {
-  if (mode === "text") {
-    const values = input.split(/\r?\n/).filter((line) => line.length > 0);
-    if (values.length) return values;
-    throw new Error("Gib mindestens einen erlaubten Wert ein.");
-  }
-
-  try {
-    const value: unknown = JSON.parse(input);
-    if (Array.isArray(value) && value.length > 0 && value.every(isJsonValue)) return value;
-  } catch {
-    // Both cases need a JSON list containing at least one entry.
-  }
-  throw new Error("Gib eine JSON-Liste mit mindestens einem Wert ein.");
-}
-
-function SelectInput<T extends string>({ id, value, options, onValueChange }: {
-  id: string;
-  value: T;
-  options: Readonly<Record<T, string>>;
-  onValueChange: (value: T) => void;
-}) {
-  return (
-    <Select value={value} onValueChange={(next) => onValueChange(next as T)}>
-      <SelectTrigger id={id} className="w-full min-w-0 bg-background">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent position="popper" align="start" collisionPadding={12}>
-        {(Object.keys(options) as T[]).map((option) => (
-          <SelectItem key={option} value={option}>{options[option]}</SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
-
-function ValueField({ id, label, value, onChange }: {
-  id: string;
-  label: string;
-  value: ValueDraft;
-  onChange: (value: ValueDraft) => void;
-}) {
-  return (
-    <div className="grid gap-2 sm:grid-cols-[8rem_minmax(0,1fr)]">
-      <div className="grid content-start gap-1.5">
-        <Label htmlFor={`${id}-type`}>Werttyp</Label>
-        <SelectInput id={`${id}-type`} value={value.type} options={JSON_TYPES} onValueChange={(type) => {
-          const input = type === "boolean" ? "true" : type === "array" ? "[]" : type === "object" ? "{}" : "";
-          onChange({ type, input });
-        }} />
-      </div>
-      {value.type !== "null" && (
-        <div className="grid content-start gap-1.5">
-          <Label htmlFor={id}>{label}</Label>
-          {value.type === "boolean" ? (
-            <SelectInput id={id} value={value.input} options={{ true: "true", false: "false" }} onValueChange={(input) => onChange({ ...value, input })} />
-          ) : value.type === "array" || value.type === "object" ? (
-            <Textarea id={id} spellCheck={false} rows={3} className="font-mono" value={value.input} onChange={(event) => onChange({ ...value, input: event.currentTarget.value })} />
-          ) : (
-            <Input id={id} type={value.type === "number" ? "number" : "text"} step="any" value={value.input} onChange={(event) => onChange({ ...value, input: event.currentTarget.value })} />
-          )}
-        </div>
-      )}
-    </div>
-  );
+  return type;
 }
 
 type RuleDialogProps = {
   rule?: Rule;
-  documentFields: string[];
-  recordFields: string[];
-  defaultScope: RuleScope;
+  scope: RuleScope;
+  targetLabel: string;
+  fields: string[];
+  roots: JsonValue[];
   onCancel: () => void;
   onSave: (rule: Rule) => void;
   onCloseFocus: () => void;
 };
 
-export function RuleDialog({ rule, documentFields, recordFields, defaultScope, onCancel, onSave, onCloseFocus }: RuleDialogProps) {
-  const [scope, setScope] = useState(rule?.scope ?? defaultScope);
+export function RuleDialog({ rule, scope, targetLabel, fields, roots, onCancel, onSave, onCloseFocus }: RuleDialogProps) {
+  const dialog = useRef<HTMLDivElement>(null);
   const [field, setField] = useState(rule?.field ?? "");
-  const [check, setCheck] = useState<Check>(rule?.check ?? "required");
-  const [required, setRequired] = useState(rule ? Boolean(rule.required) : true);
-  const [type, setType] = useState<JsonType>(rule?.check === "type" ? rule.value : "string");
-  const [value, setValue] = useState(() => toValueDraft(rule?.check === "equals" || rule?.check === "arrayContains" ? rule.value : ""));
-  const [list, setList] = useState(() => toListDraft(rule?.check === "oneOf" || rule?.check === "arrayOnly" ? rule.values : []));
+  const [check, setCheck] = useState<Check>(rule?.check ?? "oneOf");
+  const [required, setRequired] = useState(rule && rule.check !== "required" ? Boolean(rule.required) : true);
+  const [typeDraft, setType] = useState<JsonType | undefined>(rule?.check === "type" ? rule.value : undefined);
+  const [valueInput, setValue] = useState<ValueDraft | undefined>(() => rule?.check === "equals" || rule?.check === "arrayContains" ? valueDraft(rule.value) : undefined);
+  const [listInput, setList] = useState<ListDraft | undefined>(() => rule?.check === "oneOf" || rule?.check === "arrayOnly" ? listDraft(rule.values) : undefined);
   const [text, setText] = useState(rule?.check === "containsText" ? rule.text : "");
   const [min, setMin] = useState(rule?.check === "range" ? String(rule.min ?? "") : "");
   const [max, setMax] = useState(rule?.check === "range" ? String(rule.max ?? "") : "");
   const [itemField, setItemField] = useState(rule?.check === "arrayObject" ? rule.item.field : "");
-  const [itemValue, setItemValue] = useState(() => toValueDraft(rule?.check === "arrayObject" ? rule.item.equals : ""));
+  const [itemValue, setItemValue] = useState(() => valueDraft(rule?.check === "arrayObject" ? rule.item.equals : ""));
   const [hasCondition, setHasCondition] = useState(Boolean(rule?.when));
   const [conditionField, setConditionField] = useState(rule?.when?.field ?? "");
-  const [conditionValue, setConditionValue] = useState(() => toValueDraft(rule?.when ? rule.when.equals : ""));
+  const [conditionValue, setConditionValue] = useState<ValueDraft | undefined>(() => rule?.when ? valueDraft(rule.when.equals) : undefined);
   const [error, setError] = useState("");
-  const fields = scope === "document" ? documentFields : recordFields;
+
+  const arrayItems = check === "arrayContains" || check === "arrayOnly";
+  const observedType = useMemo(() => fieldType(roots, field, arrayItems), [roots, field, arrayItems]);
+  const observedConditionType = useMemo(() => fieldType(roots, conditionField, false), [roots, conditionField]);
+  const type = typeDraft ?? observedType ?? "string";
+  const value = valueInput ?? emptyValueDraft(observedType);
+  const list = listInput ?? { mode: listModeForType(observedType), input: "" };
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     try {
       if (!parsePath(field)) throw new Error("Gib einen gültigen Feldpfad ein, etwa profile.country.");
-      if (hasCondition && !parsePath(conditionField)) throw new Error("Gib einen gültigen Feldpfad für die Wenn-Bedingung ein.");
+      if (hasCondition && !parsePath(conditionField)) throw new Error("Gib einen gültigen Feldpfad für den zusätzlichen Filter ein.");
       if (check === "arrayObject" && !parsePath(itemField)) throw new Error("Gib das Feld im gesuchten Array-Objekt an.");
 
       const base = {
         scope,
         field: field.trim(),
         required: check !== "required" && required ? true : undefined,
-        when: hasCondition ? { field: conditionField.trim(), equals: readValue(conditionValue) } : undefined,
+        when: hasCondition ? { field: conditionField.trim(), equals: readValue(conditionValue ?? emptyValueDraft(observedConditionType)) } : undefined,
       };
       let next: Rule;
       switch (check) {
@@ -176,33 +106,24 @@ export function RuleDialog({ rule, documentFields, recordFields, defaultScope, o
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onCancel(); }}>
       <DialogContent
+        ref={dialog}
         showCloseButton={false}
-        className="flex max-h-[min(90dvh,44rem)] w-[calc(100%-1.5rem)] max-w-lg flex-col gap-0 overflow-hidden p-0 shadow-xl"
+        className="flex max-h-[min(90dvh,44rem)] w-[calc(100%-1.5rem)] max-w-lg flex-col gap-0 p-0 shadow-xl"
         onCloseAutoFocus={(event) => { event.preventDefault(); onCloseFocus(); }}
       >
-        <DialogHeader className="shrink-0 flex-row items-start justify-between border-b bg-muted/50 px-4 py-3 text-left">
-          <div>
+        <DialogHeader className="shrink-0 flex-row items-start justify-between rounded-t-lg border-b bg-muted/50 px-4 py-3 text-left">
+          <div className="min-w-0">
             <DialogTitle className="text-base leading-normal">{rule ? "Regel bearbeiten" : "Regel hinzufügen"}</DialogTitle>
-            <DialogDescription>Wähle ein Feld und die passende Prüfung.</DialogDescription>
+            <DialogDescription className="wrap-anywhere">{targetLabel}</DialogDescription>
           </div>
           <DialogClose asChild><Button type="button" size="icon-sm" variant="ghost" aria-label="Dialog schließen"><X aria-hidden="true" /></Button></DialogClose>
         </DialogHeader>
-        <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
+        <form onSubmit={save} onChange={() => { if (error) setError(""); }} className="flex min-h-0 flex-1 flex-col">
           <div className="grid gap-4 overflow-y-auto p-4">
-            <datalist id="rule-field-paths">{fields.map((path) => <option key={path} value={path} />)}</datalist>
-            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-              <div className="grid gap-1.5">
-                <Label htmlFor="rule-scope">Gilt für</Label>
-                <SelectInput id="rule-scope" value={scope} options={{ record: "Jeden Datensatz", document: "Das ganze Dokument" }} onValueChange={setScope} />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="rule-field">Feldpfad</Label>
-                <Input id="rule-field" list="rule-field-paths" placeholder={scope === "record" ? "z. B. status" : "z. B. $.data"} spellCheck={false} className="font-mono" value={field} onChange={(event) => setField(event.currentTarget.value)} />
-              </div>
-            </div>
+            <PathField id="rule-field" label="Feld" value={field} options={fields} onChange={setField} placeholder={scope === "record" ? "z. B. CFLength_i" : "z. B. $.source"} container={dialog} />
             <div className="grid gap-1.5">
               <Label htmlFor="rule-check">Prüfung</Label>
-              <SelectInput id="rule-check" value={check} options={CHECK_LABELS} onValueChange={setCheck} />
+              <SelectInput id="rule-check" value={check} options={CHECK_LABELS} onValueChange={(next) => { setCheck(next); setError(""); }} />
             </div>
 
             {check === "type" && (
@@ -214,27 +135,24 @@ export function RuleDialog({ rule, documentFields, recordFields, defaultScope, o
             {(check === "equals" || check === "arrayContains") && <ValueField id="rule-value" label="Erwarteter Wert" value={value} onChange={setValue} />}
             {check === "equals" && value.type === "array" && <p className="text-xs text-muted-foreground">Bei Arrays müssen Werte und Reihenfolge übereinstimmen.</p>}
             {(check === "oneOf" || check === "arrayOnly") && (
-              <div className="grid gap-1.5">
-                <Label htmlFor="rule-list-mode">Eingabeformat</Label>
-                <SelectInput id="rule-list-mode" value={list.mode} options={{ text: "Textwerte, einer pro Zeile", json: "JSON-Liste für beliebige Typen" }} onValueChange={(mode) => {
-                  if (mode === "json") {
-                    setList({ mode, input: JSON.stringify(list.input.split(/\r?\n/).filter(Boolean), null, 2) });
-                  } else {
+              <div className="grid gap-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="rule-list-mode">Wertformat</Label>
+                  <SelectInput id="rule-list-mode" value={list.mode} options={LIST_MODES} onValueChange={(mode) => {
                     try {
-                      const values = readList(list);
-                      if (values.every((entry) => typeof entry === "string" && entry.length > 0 && !/[\r\n]/.test(entry))) {
-                        setList({ mode, input: values.join("\n") });
-                      } else {
-                        setError("Für gemischte Werte und leeren Text bleibt das JSON-Format aktiv.");
-                      }
-                    } catch {
-                      if (!list.input.trim() || list.input.trim() === "[]") setList({ mode, input: "" });
-                      else setError("Korrigiere die JSON-Liste vor dem Formatwechsel.");
+                      setList(changeListMode(list, mode));
+                      setError("");
+                    } catch (cause) {
+                      if (cause instanceof Error) setError(cause.message);
                     }
-                  }
-                }} />
-                <Label htmlFor="rule-list" className="mt-1">Erlaubte Werte</Label>
-                <Textarea id="rule-list" rows={4} spellCheck={false} className="font-mono" placeholder={list.mode === "text" ? "pending\nactive\narchived" : '["active", 42, true]'} value={list.input} onChange={(event) => setList({ ...list, input: event.currentTarget.value })} />
+                  }} />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="rule-list">Erlaubte Werte</Label>
+                  <Textarea id="rule-list" rows={3} spellCheck={false} aria-describedby="rule-list-hint" className="min-h-20 font-mono" placeholder={LIST_EXAMPLES[list.mode]} value={list.input} onChange={(event) => setList({ ...list, input: event.currentTarget.value })} />
+                  <p id="rule-list-hint" className="text-xs text-muted-foreground">{LIST_HINTS[list.mode]}</p>
+                  {observedType && <p className="text-xs text-muted-foreground">{arrayItems ? "Typ der Array-Einträge" : "Typ im geladenen JSON"} <span className="font-medium text-foreground">{JSON_TYPES[observedType]}</span></p>}
+                </div>
               </div>
             )}
             {check === "containsText" && (
@@ -264,30 +182,37 @@ export function RuleDialog({ rule, documentFields, recordFields, defaultScope, o
                 <ValueField id="rule-item-value" label="Gesuchter Wert" value={itemValue} onChange={setItemValue} />
               </div>
             )}
-            {check !== "required" && (
-              <div className="flex items-center gap-2">
-                <Checkbox id="rule-required" checked={required} onCheckedChange={(checked) => setRequired(checked === true)} />
-                <Label htmlFor="rule-required" className="cursor-pointer leading-snug">Feld muss vorhanden sein</Label>
-              </div>
-            )}
-            <div className="grid gap-3 border-t pt-3">
-              <div className="flex items-center gap-2">
-                <Checkbox id="rule-has-condition" checked={hasCondition} onCheckedChange={(checked) => setHasCondition(checked === true)} />
-                <Label htmlFor="rule-has-condition" className="cursor-pointer leading-snug">Nur anwenden, wenn ein Feld einem Wert entspricht</Label>
-              </div>
-              {hasCondition && (
-                <>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="condition-field">Feld für die Wenn-Bedingung</Label>
-                    <Input id="condition-field" list="rule-field-paths" spellCheck={false} className="font-mono" placeholder="z. B. customerType" value={conditionField} onChange={(event) => setConditionField(event.currentTarget.value)} />
+
+            <Collapsible defaultOpen={hasCondition || (!required && check !== "required")} className="border-t pt-2">
+              <CollapsibleTrigger asChild>
+                <Button type="button" variant="ghost" size="sm" className="group -ml-2 text-muted-foreground">
+                  <ChevronRight className="transition-transform group-data-[state=open]:rotate-90" aria-hidden="true" /> Weitere Optionen
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="grid gap-3 pt-2">
+                {check !== "required" && (
+                  <div className="flex items-center gap-2">
+                    <Checkbox id="rule-required" checked={required} onCheckedChange={(checked) => setRequired(checked === true)} />
+                    <Label htmlFor="rule-required" className="cursor-pointer leading-snug">Feld muss vorhanden sein</Label>
                   </div>
-                  <ValueField id="condition-value" label="Vergleichswert" value={conditionValue} onChange={setConditionValue} />
-                </>
-              )}
-            </div>
+                )}
+                {hasCondition ? (
+                  <div className="grid gap-2 rounded-md border bg-muted/20 p-3">
+                    <p className="text-xs text-muted-foreground">Diese Regel wird nur geprüft, wenn das Filterfeld exakt den Filterwert enthält.</p>
+                    <PathField id="condition-field" label="Zusätzliches Filterfeld" value={conditionField} options={fields} onChange={setConditionField} container={dialog} />
+                    <ValueField id="condition-value" label="Filterwert" value={conditionValue ?? emptyValueDraft(observedConditionType)} onChange={setConditionValue} />
+                    <Button type="button" size="xs" variant="ghost" className="justify-self-start" onClick={() => { setHasCondition(false); setError(""); }}>Filter entfernen</Button>
+                  </div>
+                ) : (
+                  <Button type="button" size="xs" variant="outline" className="justify-self-start" onClick={() => setHasCondition(true)}>
+                    <Plus aria-hidden="true" /> Zusätzlichen Filter hinzufügen
+                  </Button>
+                )}
+              </CollapsibleContent>
+            </Collapsible>
             {error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
           </div>
-          <DialogFooter className="shrink-0 flex-row justify-end border-t bg-muted/30 px-4 py-3">
+          <DialogFooter className="shrink-0 flex-row justify-end rounded-b-lg border-t bg-muted/30 px-4 py-3">
             <DialogClose asChild><Button type="button" variant="outline" size="sm">Abbrechen</Button></DialogClose>
             <Button type="submit" size="sm">Regel speichern</Button>
           </DialogFooter>

@@ -97,6 +97,15 @@ export function getAt(value: JsonValue, path: Path): JsonValue | undefined {
   return current;
 }
 
+export function* valuesAt(roots: JsonValue[], field: string) {
+  const path = parsePath(field);
+  if (!path) return;
+  for (const root of roots) {
+    const value = getAt(root, path);
+    if (value !== undefined) yield value;
+  }
+}
+
 export function suggestPaths(roots: JsonValue[], mode: "fields" | "arrays") {
   const suggestions = new Set<string>();
 

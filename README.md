@@ -1,6 +1,6 @@
 # JSON Validator
 
-Prüfe neue JSON-Lieferungen gegen einen wiederverwendbaren Regelsatz. Daten, Regeln und Prüfung werden im Browser verarbeitet. Die Oberfläche verwendet Next.js, React, TypeScript, Tailwind CSS, shadcn/ui und Monaco.
+Prüfe JSON-Lieferungen im Browser gegen wiederverwendbare Regeln. Die Oberfläche verwendet Next.js, React, TypeScript, Tailwind CSS, shadcn/ui und Monaco.
 
 ## Lokal starten
 
@@ -11,22 +11,22 @@ npm run dev
 
 Öffne [localhost:3000](http://localhost:3000).
 
-## Eine Lieferung prüfen
+## Produktdaten prüfen
 
-1. Füge JSON in **Input JSON** ein oder öffne eine JSON-Datei. Beim Start sind Beispieldaten und ein Regelsatz geladen.
-2. Erstelle über **Neu** einen leeren Regelsatz oder verwende **Laden** für eine vorhandene `.rules.json`-Datei. Wähle für Regeln pro Datensatz den Array-Pfad aus, etwa `$.data.customers` oder `$` für ein Array auf oberster Ebene.
-3. Lege mit **Regel hinzufügen** Regeln für das Dokument oder für jeden Datensatz an. Feldpfade sind relativ zum jeweiligen Ziel, etwa `billingAddress.country` oder `addresses[0].type`. Verwende `["postal-code"]` für Schlüssel mit Sonderzeichen.
-4. **Prüfen** zeigt alle Verstöße mit JSON-Pfad, Erwartung und gefundenem Wert. **Speichern** lädt den Regelsatz als JSON-Datei mit Formatversion 1 herunter.
-5. Lade den Regelsatz bei der nächsten Lieferung und prüfe das neue JSON.
+1. Füge die Backend-Daten in **Input JSON** ein oder lade eine JSON-Datei. Unter **Datensatzquelle** wählst du bei Bedarf den Array-Pfad, etwa `$.data.products`. Für ein Array auf oberster Ebene verwende `$`.
+2. Erstelle über **Regelgruppe hinzufügen** einen gemeinsamen Filter wie `CfgID_s = "Batten"`. Weitere Gruppen können zum Beispiel Regeln für `Track` oder `Diffuser` enthalten.
+3. Klicke in der Gruppe auf **Regel hinzufügen** und wähle Feld und Prüfung. Für **Erlaubte Werte** kannst du **Zahlen** auswählen und `1000, 1500` oder `[1000, 1500]` einfügen. Verwende **Textwerte** für Backend-Codes wie `TL840` und **JSON-Liste** für gemischte Typen.
+4. Über **Anzahlregel** prüfst du eine exakte Stückzahl, etwa ob in der Batten-Gruppe genau 54 Datensätze `V_Bal = "V_HFI"` enthalten. In den Regelsatzoptionen kannst du eine Anzahlregel für alle Datensätze anlegen.
+5. Über **Prüfen** siehst du die Treffer je Gruppe und die Verstöße. Wähle im **Identifikationsfeld** einen Pfad wie `matnr`, `id` oder `title`. Unter **Fehlerliste JSON** lädst du alle Verstöße mit Identifikation, Pfad, Erwartung und gefundenem Wert herunter. Bei Anzahlabweichungen enthält der Export den gezählten Wert und den Gruppenfilter, sofern vorhanden.
+6. Mit **Speichern** lädst du den Regelsatz für die nächste Lieferung herunter. **Laden** akzeptiert die Formatversionen 1 und 2.
 
-## Regelarten
+Wenn eine Regel in **Alle Datensätze** bereits einen einzelnen Pflichtwert festlegt, verwende sie über **Als Gruppenfilter verwenden** als Filter und übernimm die übrigen Datensatzregeln in die Gruppe.
 
-- Feld muss vorhanden sein oder einen bestimmten JSON-Typ haben.
-- Wert muss exakt übereinstimmen oder in einer Liste erlaubter Werte vorkommen. Der Vergleich berücksichtigt den JSON-Typ und bei Arrays die Reihenfolge.
-- Text muss eine Zeichenfolge enthalten oder eine Zahl muss innerhalb inklusiver Grenzen liegen.
-- Ein Array muss einen Wert enthalten, ausschließlich erlaubte Werte enthalten oder mindestens ein Objekt mit einem passenden Feld enthalten.
-- Jede Regel kann von einem typgenauen Vergleich mit einem weiteren Feld abhängen.
+## Weitere Prüfungen
 
-Bei einer Wertregel steuert **Feld muss vorhanden sein**, ob ein fehlendes Feld als Verstoß gilt. `null` gilt als vorhandener JSON-Wert. In der Regeldatei werden der Name, der Array-Pfad und die Regeln gespeichert.
+- Regeln unter **Alle Datensätze** gelten ohne Gruppenfilter. Über die Regelsatzoptionen kannst du auch eine Regel für das ganze Dokument anlegen.
+- Unter **Weitere Optionen** kannst du fehlende Felder erlauben oder die Regel zusätzlich auf einen Artikel begrenzen, etwa mit `matnr = "22676751"`. Der zusätzliche Filter und der Gruppenfilter müssen beide zutreffen.
+- Die Prüfung vergleicht JSON-Werte typgenau. Die Zahl `840` und der Text `"840"` sind verschiedene Werte. `null` gilt als vorhandener Wert.
+- Feldpfade sind relativ zum jeweiligen Ziel, etwa `spec.length`, `variants[0].length` oder `["length-mm"]`.
 
 `npm run build` erstellt den Produktionsbuild.

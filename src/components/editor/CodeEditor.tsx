@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import { EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 type CodeEditorProps = {
@@ -61,7 +62,16 @@ export function CodeEditor({
           onChange={onChange && ((nextValue) => onChange(nextValue ?? ""))}
           onMount={onMount}
           theme="vs-dark"
-          loading={<span className="text-sm text-white/70">Editor wird geladen …</span>}
+          loading={(
+            <Textarea
+              aria-label={`${label} Editor`}
+              className="h-full resize-none rounded-none border-0 bg-transparent font-mono text-[13px] leading-5 text-white focus-visible:ring-inset"
+              readOnly={readOnly}
+              value={value}
+              onChange={(event) => onChange?.(event.currentTarget.value)}
+              spellCheck={false}
+            />
+          )}
           options={{
             ariaLabel: `${label} Editor`,
             readOnly,
