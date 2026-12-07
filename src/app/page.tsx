@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import type { OnMount } from "@monaco-editor/react";
 import { FileUp } from "lucide-react";
 import { CodeEditor } from "@/components/editor/CodeEditor";
+import { ResizableGrid } from "@/components/editor/ResizableGrid";
 import { ViewControls } from "@/components/editor/ViewControls";
 import { JsonToolsMenu } from "@/components/JsonToolsMenu";
 import { ReportPane, type Outcome } from "@/components/validator/ReportPane";
@@ -20,16 +21,9 @@ import {
   WORKSPACE_PANES,
   loadWorkspaceView,
   saveWorkspaceView,
-  type WorkspaceLayout,
   type WorkspacePane,
   type WorkspaceView,
 } from "@/lib/workspace-view";
-
-const LAYOUT_CLASSES: Record<WorkspaceLayout, string> = {
-  columns: "md:grid-flow-col md:auto-cols-fr md:grid-cols-none",
-  rows: "",
-  output: "md:grid-cols-[minmax(0,4fr)_minmax(0,5fr)]",
-};
 
 function runChecks(parsed: ReturnType<typeof parseJson>, ruleSet: RuleSet): Outcome {
   if (!parsed.ok) return { error: parsed.error };
@@ -110,9 +104,7 @@ export default function JsonValidatorPage() {
     setPaneVisibility(pane, false);
   }
 
-  const { panes } = view;
-  const paneCount = Object.values(panes).filter(Boolean).length;
-  const layout = view.layout === "output" && (!panes.output || paneCount < 2) ? "columns" : view.layout;
+  const anyPaneVisible = Object.values(view.panes).some(Boolean);
 
   return (
     <main aria-label="JSON-Arbeitsbereich" className="flex h-dvh w-full flex-col gap-3 bg-background p-3 text-foreground md:p-4">
@@ -129,14 +121,20 @@ export default function JsonValidatorPage() {
             </span>
           </div>
           <div className="flex items-center gap-2 sm:gap-3">
-            <ViewControls view={view} onLayoutChange={(layout) => updateView({ ...view, layout })} onPaneChange={setPaneVisibility} onIntroChange={(showIntro) => updateView({ ...view, showIntro })} triggerRef={viewTrigger} />
+            <ViewControls
+              view={view}
+              onLayoutChange={(layout) => updateView({ ...view, layout, sizes: {} })}
+              onPaneChange={setPaneVisibility}
+              onIntroChange={(showIntro) => updateView({ ...view, showIntro })}
+              triggerRef={viewTrigger}
+            />
             <JsonToolsMenu currentTool="validator" />
           </div>
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {paneCount === 0 && (
+        {!anyPaneVisible && (
           <div className="grid flex-1 place-content-center justify-items-center gap-3 rounded-md border border-dashed p-6 text-center">
             <p className="text-sm text-muted-foreground">Alle Fenster sind ausgeblendet.</p>
             <Button type="button" size="sm" variant="outline" onClick={() => {
@@ -145,40 +143,51 @@ export default function JsonValidatorPage() {
             }}>Alle Fenster einblenden</Button>
           </div>
         )}
-        <div className={cn(
-          "min-h-0 flex-1 auto-rows-[minmax(21rem,1fr)] grid-cols-1 gap-3",
-          paneCount > 0 ? "grid" : "hidden",
-          LAYOUT_CLASSES[layout],
-          layout === "output" && (paneCount === 3 ? "md:grid-rows-[minmax(13rem,2fr)_minmax(20rem,3fr)]" : "md:grid-rows-[minmax(18rem,1fr)]")
-        )}>
-          <div className="min-h-0 min-w-0" hidden={!panes.input}>
-            <CodeEditor
-              label={WORKSPACE_PANES.input}
-              value={input}
-              onChange={updateInput}
-              onMount={setInputEditor}
-              onHide={() => hidePane("input")}
-              error={inputError}
-              metaInfo={<span>{(inputSize / 1000).toFixed(2)} KB</span>}
-              actions={(
-                <>
-                  <Input ref={inputFile} type="file" accept=".json,application/json" className="hidden" onChange={loadInput} aria-label="JSON-Datei" />
-                  <Button type="button" size="xs" variant="outline" onClick={() => inputFile.current?.click()} aria-label="JSON-Datei öffnen">
-                    <FileUp aria-hidden="true" /> Datei
-                  </Button>
-                  <Button type="button" size="xs" variant="outline" onClick={() => updateInput(EXAMPLE_INPUT)} disabled={input === EXAMPLE_INPUT}>Beispiel</Button>
-                  <Button type="button" size="xs" variant="outline" onClick={() => void inputEditor?.getAction("editor.action.formatDocument")?.run()} disabled={!inputEditor || !parsed.ok}>Formatieren</Button>
-                </>
-              )}
-            />
-          </div>
-          <div className="min-h-0 min-w-0" hidden={!panes.rules}>
-            <RulesPane ruleSet={ruleSet} arrays={arrays} root={parsed.ok ? parsed.value : undefined} records={records} onChange={setRuleSet} onHide={() => hidePane("rules")} />
-          </div>
-          <div className={cn("min-h-0 min-w-0", layout === "output" && "md:col-start-2 md:row-span-full")} hidden={!panes.output}>
-            <ReportPane outcome={run.outcome} stale={stale} onRun={() => setRun({ input, ruleSet, outcome: runChecks(parsed, ruleSet) })} onHide={() => hidePane("output")} />
-          </div>
-        </div>
+        <ResizableGrid
+          view={view}
+          onSizesChange={(sizes) => updateView({ ...view, sizes })}
+          content={{
+            input: (
+              <CodeEditor
+                label={WORKSPACE_PANES.input}
+                value={input}
+                onChange={updateInput}
+                onMount={setInputEditor}
+                onHide={() => hidePane("input")}
+                error={inputError}
+                metaInfo={<span>{(inputSize / 1000).toFixed(2)} KB</span>}
+                actions={(
+                  <>
+                    <Input ref={inputFile} type="file" accept=".json,application/json" className="hidden" onChange={loadInput} aria-label="JSON-Datei" />
+                    <Button type="button" size="xs" variant="outline" onClick={() => inputFile.current?.click()} aria-label="JSON-Datei öffnen">
+                      <FileUp aria-hidden="true" /> Datei
+                    </Button>
+                    <Button type="button" size="xs" variant="outline" onClick={() => updateInput(EXAMPLE_INPUT)} disabled={input === EXAMPLE_INPUT}>Beispiel</Button>
+                    <Button type="button" size="xs" variant="outline" onClick={() => void inputEditor?.getAction("editor.action.formatDocument")?.run()} disabled={!inputEditor || !parsed.ok}>Formatieren</Button>
+                  </>
+                )}
+              />
+            ),
+            rules: (
+              <RulesPane
+                ruleSet={ruleSet}
+                arrays={arrays}
+                root={parsed.ok ? parsed.value : undefined}
+                records={records}
+                onChange={setRuleSet}
+                onHide={() => hidePane("rules")}
+              />
+            ),
+            output: (
+              <ReportPane
+                outcome={run.outcome}
+                stale={stale}
+                onRun={() => setRun({ input, ruleSet, outcome: runChecks(parsed, ruleSet) })}
+                onHide={() => hidePane("output")}
+              />
+            ),
+          }}
+        />
       </div>
     </main>
   );
