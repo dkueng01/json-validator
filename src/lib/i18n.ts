@@ -1,7 +1,7 @@
 export const languages = {
-  de: { label: "Deutsch", flag: "🇩🇪" },
-  en: { label: "English", flag: "🏴󠁧󠁢󠁥󠁮󠁧󠁿" },
-  es: { label: "Español", flag: "🇪🇸" },
+  de: "Deutsch",
+  en: "English",
+  es: "Español",
 };
 
 export type Locale = keyof typeof languages;

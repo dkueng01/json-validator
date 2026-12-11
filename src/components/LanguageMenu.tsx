@@ -25,9 +25,8 @@ export function LanguageMenu() {
           if (isLocale(value)) setLocale(value);
         }}
       >
-        {Object.entries(languages).map(([code, { label, flag }]) => (
-          <DropdownMenuRadioItem key={code} value={code} lang={code} textValue={label}>
-            <span aria-hidden="true" className="w-5 shrink-0 text-center">{flag}</span>
+        {Object.entries(languages).map(([code, label]) => (
+          <DropdownMenuRadioItem key={code} value={code} lang={code}>
             {label}
           </DropdownMenuRadioItem>
         ))}
