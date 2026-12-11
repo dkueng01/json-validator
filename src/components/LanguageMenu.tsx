@@ -1,4 +1,3 @@
-import { Globe2 } from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
 import {
   DropdownMenuLabel,
@@ -14,10 +13,7 @@ export function LanguageMenu() {
   return (
     <>
       <DropdownMenuSeparator />
-      <DropdownMenuLabel className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Globe2 aria-hidden="true" className="size-3.5" />
-        {common.language}
-      </DropdownMenuLabel>
+      <DropdownMenuLabel className="text-xs text-muted-foreground">{common.language}</DropdownMenuLabel>
       <DropdownMenuRadioGroup
         aria-label={common.language}
         value={locale}
