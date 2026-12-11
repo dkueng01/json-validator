@@ -1,10 +1,12 @@
 import { useMemo, useState, type RefObject } from "react";
+import { useLanguage } from "@/components/LanguageProvider";
+import type { ValidatorMessages } from "@/lib/messages";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { displayValue, equalJson, isJsonValue, JSON_TYPES, jsonType, parsePath, valuesAt, type JsonType, type JsonValue } from "@/lib/json-data";
+import { displayValue, equalJson, isJsonValue, jsonType, parsePath, valuesAt, type JsonType, type JsonValue } from "@/lib/json-data";
 import type { Comparison } from "@/lib/rules";
 
 export function PathField({ id, label, value, options, onChange, placeholder, container, invalid, compact }: {
@@ -18,6 +20,8 @@ export function PathField({ id, label, value, options, onChange, placeholder, co
   invalid?: boolean;
   compact?: boolean;
 }) {
+  const { messages } = useLanguage();
+
   return (
     <div className={compact ? "grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2" : "grid gap-1.5"}>
       <Label htmlFor={id} className={compact ? "text-xs text-muted-foreground" : undefined}>{label}</Label>
@@ -36,13 +40,13 @@ export function PathField({ id, label, value, options, onChange, placeholder, co
           aria-describedby={invalid ? `${id}-error` : undefined}
           className={compact ? "h-8 bg-background font-mono [&_input]:h-full" : "bg-background font-mono"}
           placeholder={placeholder}
-          triggerLabel={`${label}: Vorschläge anzeigen`}
+          triggerLabel={messages.showSuggestions(label)}
           showTrigger={options.length > 0}
           autoComplete="off"
           spellCheck={false}
         />
         <ComboboxContent container={container} className="min-w-0">
-          <ComboboxEmpty>Keine passenden Pfade.</ComboboxEmpty>
+          <ComboboxEmpty>{messages.noPaths}</ComboboxEmpty>
           <ComboboxList>
             {(path: string) => (
               <ComboboxItem key={path} value={path} className="font-mono text-xs">
@@ -87,7 +91,7 @@ export function emptyValueDraft(type: JsonType = "string"): ValueDraft {
   return { type, input: defaults[type] };
 }
 
-export function readValue({ type, input }: ValueDraft): JsonValue {
+export function readValue({ type, input }: ValueDraft, messages: ValidatorMessages): JsonValue {
   if (type === "string") return input;
   if (type === "null") return null;
 
@@ -97,7 +101,7 @@ export function readValue({ type, input }: ValueDraft): JsonValue {
   } catch {
     // The error below covers both invalid syntax and a different JSON type.
   }
-  throw new Error(`Gib einen gültigen Wert vom Typ „${JSON_TYPES[type]}“ ein.`);
+  throw new Error(messages.invalidTypeValue(messages.jsonTypes[type]));
 }
 
 export function ValueField({ id, label, value, onChange }: {
@@ -106,11 +110,13 @@ export function ValueField({ id, label, value, onChange }: {
   value: ValueDraft;
   onChange: (value: ValueDraft) => void;
 }) {
+  const { messages } = useLanguage();
+
   return (
     <div className="grid gap-2 sm:grid-cols-[8rem_minmax(0,1fr)]">
       <div className="grid content-start gap-1.5">
-        <Label htmlFor={`${id}-type`}>Werttyp</Label>
-        <SelectInput id={`${id}-type`} value={value.type} options={JSON_TYPES} onValueChange={(type) => onChange(emptyValueDraft(type))} />
+        <Label htmlFor={`${id}-type`}>{messages.valueType}</Label>
+        <SelectInput id={`${id}-type`} value={value.type} options={messages.jsonTypes} onValueChange={(type) => onChange(emptyValueDraft(type))} />
       </div>
       {value.type !== "null" && (
         <div className="grid content-start gap-1.5">
@@ -129,6 +135,7 @@ export function ValueField({ id, label, value, onChange }: {
 }
 
 export function useComparisonDraft(comparison: Comparison | undefined, records: JsonValue[]) {
+  const { messages } = useLanguage();
   const [field, setField] = useState(comparison?.field ?? "");
   const [draft, setDraft] = useState<ValueDraft | undefined>(() => comparison ? valueDraft(comparison.equals) : undefined);
   const suggestions = useMemo(() => {
@@ -144,7 +151,7 @@ export function useComparisonDraft(comparison: Comparison | undefined, records: 
   const matchCount = useMemo(() => {
     if (!field || (input.input === "" && input.type !== "null" && !draft)) return;
     try {
-      const expected = readValue(input);
+      const expected = readValue(input, messages);
       let count = 0;
       for (const value of valuesAt(records, field)) {
         if (equalJson(value, expected)) count++;
@@ -153,11 +160,11 @@ export function useComparisonDraft(comparison: Comparison | undefined, records: 
     } catch {
       return undefined;
     }
-  }, [draft, field, input, records]);
+  }, [draft, field, input, messages, records]);
 
   function read(): Comparison {
-    if (!parsePath(field)) throw new Error("Gib einen gültigen Feldpfad ein, etwa status.");
-    return { field: field.trim(), equals: readValue(input) };
+    if (!parsePath(field)) throw new Error(messages.invalidFilterPath);
+    return { field: field.trim(), equals: readValue(input, messages) };
   }
 
   return { field, setField, input, setDraft, suggestions, matchCount, read };
@@ -172,6 +179,7 @@ export function ComparisonFields({ id, fieldLabel, valueLabel, fields, draft, co
   container: RefObject<HTMLDivElement | null>;
   onChange: () => void;
 }) {
+  const { messages } = useLanguage();
   const { field, setField, suggestions, input, setDraft } = draft;
   const selected = suggestions.findIndex((value) => {
     const candidate = valueDraft(value);
@@ -182,17 +190,17 @@ export function ComparisonFields({ id, fieldLabel, valueLabel, fields, draft, co
       <PathField id={`${id}-field`} label={fieldLabel} value={field} options={fields} onChange={(next) => {
         setField(next);
         onChange();
-      }} placeholder="z. B. status" container={container} />
+      }} placeholder={messages.examplePath("status")} container={container} />
       {suggestions.length > 0 && (
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-suggestion`}>Wert aus geladenen Daten übernehmen</Label>
+          <Label htmlFor={`${id}-suggestion`}>{messages.suggestedValue}</Label>
           <Select value={selected < 0 ? "" : String(selected)} onValueChange={(index) => {
             setDraft(valueDraft(suggestions[Number(index)]));
             onChange();
           }}>
-            <SelectTrigger id={`${id}-suggestion`} className="w-full min-w-0"><SelectValue placeholder="Wert auswählen" /></SelectTrigger>
+            <SelectTrigger id={`${id}-suggestion`} className="w-full min-w-0"><SelectValue placeholder={messages.chooseValue} /></SelectTrigger>
             <SelectContent position="popper" align="start">
-              {suggestions.map((value, index) => <SelectItem key={index} value={String(index)}>{displayValue(value)}</SelectItem>)}
+              {suggestions.map((value, index) => <SelectItem key={index} value={String(index)}>{displayValue(value, messages)}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>

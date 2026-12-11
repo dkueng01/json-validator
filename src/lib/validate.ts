@@ -1,9 +1,8 @@
 import { equalJson, formatPath, getAt, isObject, jsonType, parsePath, type JsonValue, type Path } from "./json-data";
-import { describeComparison, describeRule, isRecordRule, type Comparison, type Rule, type RuleSet } from "./rules";
+import { isRecordRule, type Comparison, type Rule, type RuleSet } from "./rules";
 
 export type Violation = {
   path: string;
-  expected: string;
   actual: JsonValue | undefined;
   recordIndex?: number;
 } & (
@@ -32,7 +31,6 @@ type CompiledRule = {
   field: Path;
   when?: Path;
   item?: Path;
-  expected: string;
   coverage?: { values: JsonValue[]; seen: Set<number> };
 };
 
@@ -48,7 +46,6 @@ function compile(rule: Rule): CompiledRule {
     field: parsePath(rule.field)!,
     when: rule.when ? parsePath(rule.when.field)! : undefined,
     item: rule.check === "arrayObject" ? parsePath(rule.item.field)! : undefined,
-    expected: describeRule(rule) + (rule.when ? `, wenn ${describeComparison(rule.when)}` : ""),
     coverage,
   };
 }
@@ -108,14 +105,14 @@ export function validateData(root: JsonValue, ruleSet: RuleSet, arrayPath: Path)
   const recordRules = rules.filter(({ rule }) => isRecordRule(rule));
 
   function check(value: JsonValue, base: Path, compiled: CompiledRule, recordIndex?: number) {
-    const { rule, field, when, expected } = compiled;
+    const { rule, field, when } = compiled;
     if (rule.when && when && !matches(value, when, rule.when.equals)) return;
 
     const actual = getAt(value, field);
     if (actual === undefined && rule.check !== "required" && !rule.required) return;
     report.appliedRules++;
     if (actual === undefined || !passes(actual, compiled)) {
-      report.violations.push({ kind: "field", rule, path: formatPath([...base, ...field]), expected, actual, recordIndex });
+      report.violations.push({ kind: "field", rule, path: formatPath([...base, ...field]), actual, recordIndex });
     }
   }
 
@@ -126,7 +123,7 @@ export function validateData(root: JsonValue, ruleSet: RuleSet, arrayPath: Path)
 
   const records = getAt(root, arrayPath);
   if (!Array.isArray(records)) {
-    report.violations.push({ kind: "collection", path: formatPath(arrayPath), expected: "Array mit Datensätzen", actual: records });
+    report.violations.push({ kind: "collection", path: formatPath(arrayPath), actual: records });
     return report;
   }
 
@@ -140,7 +137,7 @@ export function validateData(root: JsonValue, ruleSet: RuleSet, arrayPath: Path)
     if (object) {
       for (const compiled of recordRules) check(record, path, compiled, index);
     } else {
-      report.violations.push({ kind: "record", path: formatPath(path), expected: "JSON-Objekt", actual: record, recordIndex: index });
+      report.violations.push({ kind: "record", path: formatPath(path), actual: record, recordIndex: index });
     }
 
     for (const { path: filterPath, rules, summary } of groups) {

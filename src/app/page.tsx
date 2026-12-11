@@ -6,6 +6,7 @@ import { FileUp } from "lucide-react";
 import { CodeEditor } from "@/components/editor/CodeEditor";
 import { ResizableGrid } from "@/components/editor/ResizableGrid";
 import { ViewControls } from "@/components/editor/ViewControls";
+import { useLanguage } from "@/components/LanguageProvider";
 import { JsonToolsMenu } from "@/components/JsonToolsMenu";
 import { ReportPane, type Outcome } from "@/components/validator/ReportPane";
 import { RulesPane } from "@/components/validator/RulesPane";
@@ -18,7 +19,6 @@ import { cn } from "@/lib/utils";
 import { validateData } from "@/lib/validate";
 import {
   DEFAULT_WORKSPACE_VIEW,
-  WORKSPACE_PANES,
   loadWorkspaceView,
   saveWorkspaceView,
   type WorkspacePane,
@@ -28,10 +28,10 @@ import {
 function runChecks(parsed: ReturnType<typeof parseJson>, ruleSet: RuleSet): Outcome {
   if (!parsed.ok) return { error: parsed.error };
   const groupedRules = ruleSet.groups.some((group) => group.rules.length > 0);
-  if (!ruleSet.rules.length && !groupedRules) return { error: "Füge mindestens eine Regel hinzu oder lade einen Regelsatz." };
+  if (!ruleSet.rules.length && !groupedRules) return { error: "noRules" };
   const byRecord = groupedRules || ruleSet.rules.some(isRecordRule);
   const arrayPath = byRecord ? parsePath(ruleSet.arrayPath) : [];
-  if (!arrayPath) return { error: "Gib für die Datensatzregeln einen gültigen Array-Pfad an." };
+  if (!arrayPath) return { error: "invalidArrayPath" };
   const value = byRecord ? getAt(parsed.value, arrayPath) : undefined;
   return {
     report: validateData(parsed.value, ruleSet, arrayPath),
@@ -42,9 +42,10 @@ function runChecks(parsed: ReturnType<typeof parseJson>, ruleSet: RuleSet): Outc
 }
 
 export default function JsonValidatorPage() {
+  const { common, messages } = useLanguage();
   const [input, setInput] = useState(EXAMPLE_INPUT);
   const [inputEditor, setInputEditor] = useState<Parameters<OnMount>[0] | null>(null);
-  const [inputFileError, setInputFileError] = useState<string | null>(null);
+  const [inputFileError, setInputFileError] = useState(false);
   const [ruleSet, setRuleSet] = useState(EXAMPLE_RULE_SET);
   const [run, setRun] = useState(() => ({
     input: EXAMPLE_INPUT,
@@ -68,12 +69,12 @@ export default function JsonValidatorPage() {
     return Array.isArray(value) ? value : [];
   }, [parsed, ruleSet.arrayPath]);
   const inputSize = useMemo(() => new TextEncoder().encode(input).length, [input]);
-  const inputError = inputFileError ?? (!parsed.ok && input.trim() ? parsed.error : null);
+  const inputError = inputFileError ? messages.readInputFailed : !parsed.ok && input.trim() ? messages[parsed.error] : null;
   const stale = run.input !== input || run.ruleSet !== ruleSet;
 
   function updateInput(value: string) {
     loadRevision.current++;
-    setInputFileError(null);
+    setInputFileError(false);
     setInput(value);
   }
 
@@ -86,7 +87,7 @@ export default function JsonValidatorPage() {
       const value = await file.text();
       if (revision === loadRevision.current) updateInput(value.replace(/^\uFEFF/, ""));
     } catch {
-      if (revision === loadRevision.current) setInputFileError("Die JSON-Datei konnte nicht gelesen werden.");
+      if (revision === loadRevision.current) setInputFileError(true);
     }
   }
 
@@ -107,17 +108,17 @@ export default function JsonValidatorPage() {
   const anyPaneVisible = Object.values(view.panes).some(Boolean);
 
   return (
-    <main aria-label="JSON-Arbeitsbereich" className="flex h-dvh w-full flex-col gap-3 bg-background p-3 text-foreground md:p-4">
+    <main aria-label={common.workspace} className="flex h-dvh w-full flex-col gap-3 bg-background p-3 text-foreground md:p-4">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div hidden={!view.showIntro}>
           <h1 className="text-lg font-semibold tracking-tight">JSON Validator</h1>
-          <p className="text-xs text-muted-foreground">Prüfe JSON-Lieferungen gegen eigene wiederverwendbare Regeln.</p>
+          <p className="text-xs text-muted-foreground">{messages.description}</p>
         </div>
         <div className="relative z-20 ml-auto flex flex-wrap items-center justify-end gap-2 sm:gap-3">
           <div role="status" className="text-xs font-medium">
             <span className={cn("flex items-center gap-1.5", inputError ? "text-destructive" : parsed.ok ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground")}>
               <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-              {inputError ? "JSON-Fehler" : parsed.ok ? "JSON gültig" : "Bereit"}
+              {inputError ? messages.jsonError : parsed.ok ? messages.jsonValid : messages.ready}
             </span>
           </div>
           <div className="flex items-center gap-2 sm:gap-3">
@@ -136,11 +137,11 @@ export default function JsonValidatorPage() {
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {!anyPaneVisible && (
           <div className="grid flex-1 place-content-center justify-items-center gap-3 rounded-md border border-dashed p-6 text-center">
-            <p className="text-sm text-muted-foreground">Alle Fenster sind ausgeblendet.</p>
+            <p className="text-sm text-muted-foreground">{messages.allPanesHidden}</p>
             <Button type="button" size="sm" variant="outline" onClick={() => {
               viewTrigger.current?.focus();
               updateView({ ...view, panes: DEFAULT_WORKSPACE_VIEW.panes });
-            }}>Alle Fenster einblenden</Button>
+            }}>{common.showAllPanes}</Button>
           </div>
         )}
         <ResizableGrid
@@ -149,7 +150,7 @@ export default function JsonValidatorPage() {
           content={{
             input: (
               <CodeEditor
-                label={WORKSPACE_PANES.input}
+                label={messages.panes.input}
                 value={input}
                 onChange={updateInput}
                 onMount={setInputEditor}
@@ -158,12 +159,12 @@ export default function JsonValidatorPage() {
                 metaInfo={<span>{(inputSize / 1000).toFixed(2)} KB</span>}
                 actions={(
                   <>
-                    <Input ref={inputFile} type="file" accept=".json,application/json" className="hidden" onChange={loadInput} aria-label="JSON-Datei" />
-                    <Button type="button" size="xs" variant="outline" onClick={() => inputFile.current?.click()} aria-label="JSON-Datei öffnen">
-                      <FileUp aria-hidden="true" /> Datei
+                    <Input ref={inputFile} type="file" accept=".json,application/json" className="hidden" onChange={loadInput} aria-label={messages.inputFile} />
+                    <Button type="button" size="xs" variant="outline" onClick={() => inputFile.current?.click()} aria-label={messages.openInputFile}>
+                      <FileUp aria-hidden="true" /> {messages.file}
                     </Button>
-                    <Button type="button" size="xs" variant="outline" onClick={() => updateInput(EXAMPLE_INPUT)} disabled={input === EXAMPLE_INPUT}>Beispiel</Button>
-                    <Button type="button" size="xs" variant="outline" onClick={() => void inputEditor?.getAction("editor.action.formatDocument")?.run()} disabled={!inputEditor || !parsed.ok}>Formatieren</Button>
+                    <Button type="button" size="xs" variant="outline" onClick={() => updateInput(EXAMPLE_INPUT)} disabled={input === EXAMPLE_INPUT}>{messages.example}</Button>
+                    <Button type="button" size="xs" variant="outline" onClick={() => void inputEditor?.getAction("editor.action.formatDocument")?.run()} disabled={!inputEditor || !parsed.ok}>{messages.format}</Button>
                   </>
                 )}
               />

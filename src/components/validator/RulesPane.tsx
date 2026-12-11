@@ -1,5 +1,7 @@
 import { useRef, useState, type ChangeEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, Download, Ellipsis, FileUp, Filter, Pencil, Plus, Trash2 } from "lucide-react";
+import { useLanguage } from "@/components/LanguageProvider";
+import type { ValidatorMessages } from "@/lib/messages";
 import { GroupDialog } from "@/components/validator/GroupDialog";
 import { PaneHeader } from "@/components/validator/PaneHeader";
 import { RuleDialog } from "@/components/validator/RuleDialog";
@@ -28,9 +30,6 @@ type Editor = (
   | { kind: "group"; index: number | null; fromRule?: number }
 ) & { trigger: HTMLButtonElement | null };
 
-const RECORD_LABEL = "Alle Datensätze";
-const DOCUMENT_LABEL = "Ganzes Dokument";
-
 function updateList<T>(items: T[], index: number | null, item?: T) {
   const updated = [...items];
   if (index === null && item !== undefined) updated.push(item);
@@ -40,8 +39,9 @@ function updateList<T>(items: T[], index: number | null, item?: T) {
 }
 
 export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: RulesPaneProps) {
+  const { messages } = useLanguage();
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [feedback, setFeedback] = useState<{ message: string; error?: boolean } | null>(null);
+  const [feedback, setFeedback] = useState<{ message: (messages: ValidatorMessages) => string; error?: boolean } | null>(null);
   const chooser = useRef<HTMLInputElement>(null);
   const settings = useRef<HTMLButtonElement>(null);
   const addGroup = useRef<HTMLButtonElement>(null);
@@ -72,14 +72,18 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
       const loaded = importRuleSet(await file.text());
       if (revision !== loadRevision.current) return;
       if (!loaded.ok) {
-        setFeedback({ message: loaded.error, error: true });
+        const { error } = loaded;
+        setFeedback({
+          message: (messages) => "index" in error ? messages[error.key](error.index) : messages[error.key],
+          error: true,
+        });
         return;
       }
       onChange(loaded.value);
       setEditor(null);
-      setFeedback({ message: `„${loaded.value.name}“ wurde geladen.` });
+      setFeedback({ message: (messages) => messages.loadedRuleSet(loaded.value.name) });
     } catch {
-      if (revision === loadRevision.current) setFeedback({ message: "Die Regeldatei konnte nicht gelesen werden.", error: true });
+      if (revision === loadRevision.current) setFeedback({ message: (messages) => messages.cannotReadRules, error: true });
     }
   }
 
@@ -87,7 +91,7 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
     const usesArray = allRecords.length > 0 || ruleSet.groups.length > 0;
     const arrayPath = ruleSet.arrayPath.trim() || (usesArray ? "" : "$");
     if (!ruleSet.name.trim() || !parsePath(arrayPath)) {
-      setFeedback({ message: "Gib dem Regelsatz einen Namen und einen gültigen Array-Pfad.", error: true });
+      setFeedback({ message: (messages) => messages.nameAndPathRequired, error: true });
       return;
     }
 
@@ -95,10 +99,10 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
     try {
       downloadJson(fileName, { ...ruleSet, name: ruleSet.name.trim(), arrayPath });
     } catch {
-      setFeedback({ message: "Der Regelsatz enthält einen zu tief verschachtelten Wert.", error: true });
+      setFeedback({ message: (messages) => messages.deepRuleSet, error: true });
       return;
     }
-    setFeedback({ message: `${fileName} · Download gestartet` });
+    setFeedback({ message: (messages) => messages.downloadStarted(fileName) });
   }
 
   function updateRule(group: number | null, index: number | null, rule?: Rule) {
@@ -172,7 +176,7 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
         return value !== undefined && equalJson(value, target.filter.equals);
       });
     }
-    const label = target ? describeComparison(target.filter) : scope === "record" ? RECORD_LABEL : DOCUMENT_LABEL;
+    const label = target ? describeComparison(target.filter, messages) : scope === "record" ? messages.allRecords : messages.wholeDocument;
     const fields = suggestPaths(target && !roots.length ? records : roots, "fields");
     return (
       <RuleDialog
@@ -189,51 +193,51 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
 
   const showAllRecords = allRecords.length > 0 || ruleSet.groups.length === 0;
   return (
-    <section aria-label="Regeln" className="flex h-full min-h-0 flex-col overflow-hidden rounded-md border bg-background shadow-sm">
-      <PaneHeader label="Regeln" onHide={onHide}>
-        <Input ref={chooser} type="file" accept=".json,application/json" className="hidden" onChange={load} aria-label="Regeldatei" />
-        <Button type="button" size="xs" variant="outline" onClick={() => chooser.current?.click()} aria-label="Regelsatz laden">
-          <FileUp aria-hidden="true" /> Laden
+    <section aria-label={messages.panes.rules} className="flex h-full min-h-0 flex-col overflow-hidden rounded-md border bg-background shadow-sm">
+      <PaneHeader label={messages.panes.rules} onHide={onHide}>
+        <Input ref={chooser} type="file" accept=".json,application/json" className="hidden" onChange={load} aria-label={messages.ruleFile} />
+        <Button type="button" size="xs" variant="outline" onClick={() => chooser.current?.click()} aria-label={messages.loadRules}>
+          <FileUp aria-hidden="true" /> {messages.load}
         </Button>
-        <Button type="button" size="xs" variant="outline" onClick={download} aria-label="Regelsatz speichern">
-          <Download aria-hidden="true" /> Speichern
+        <Button type="button" size="xs" variant="outline" onClick={download} aria-label={messages.saveRules}>
+          <Download aria-hidden="true" /> {messages.save}
         </Button>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <Button ref={settings} type="button" size="icon-xs" variant="ghost" aria-label="Regelsatzoptionen"><Ellipsis aria-hidden="true" /></Button>
+            <Button ref={settings} type="button" size="icon-xs" variant="ghost" aria-label={messages.ruleSetOptions}><Ellipsis aria-hidden="true" /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => change({ ...EMPTY_RULE_SET, arrayPath: arrays[0] ?? "$" })}>Neuer Regelsatz</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setEditor({ kind: "rule", scope: "record", group: null, index: null, trigger: settings.current })}>Regel für alle Datensätze</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setEditor({ kind: "rule", scope: "document", group: null, index: null, trigger: settings.current })}>Dokumentregel hinzufügen</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => change({ ...EMPTY_RULE_SET, arrayPath: arrays[0] ?? "$" })}>{messages.newRuleSet}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setEditor({ kind: "rule", scope: "record", group: null, index: null, trigger: settings.current })}>{messages.addGlobalRule}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setEditor({ kind: "rule", scope: "document", group: null, index: null, trigger: settings.current })}>{messages.addDocumentRule}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </PaneHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="grid gap-1.5 border-b bg-muted/20 px-3 py-2.5">
-          <Label htmlFor="rule-set-name" className="text-xs text-muted-foreground">Regelsatz</Label>
-          <Input id="rule-set-name" className="h-8 bg-background" placeholder="Name des Regelsatzes" value={ruleSet.name} onChange={(event) => change({ ...ruleSet, name: event.currentTarget.value })} />
+          <Label htmlFor="rule-set-name" className="text-xs text-muted-foreground">{messages.ruleSet}</Label>
+          <Input id="rule-set-name" className="h-8 bg-background" placeholder={messages.ruleSetName} value={ruleSet.name} onChange={(event) => change({ ...ruleSet, name: event.currentTarget.value })} />
           <Collapsible defaultOpen={pathError}>
             <CollapsibleTrigger asChild>
               <Button type="button" size="xs" variant="ghost" className="group -ml-1 max-w-full justify-start text-muted-foreground">
                 <ChevronRight className="transition-transform group-data-[state=open]:rotate-90" aria-hidden="true" />
-                Datensatzquelle <code className="min-w-0 truncate">{ruleSet.arrayPath || "—"}</code>
+                {messages.recordsSource} <code className="min-w-0 truncate">{ruleSet.arrayPath || "—"}</code>
               </Button>
             </CollapsibleTrigger>
             <CollapsibleContent className="grid gap-1 pt-1.5">
-              <PathField id="rule-set-array" label="Array-Pfad" value={ruleSet.arrayPath} options={arrays} onChange={(arrayPath) => {
+              <PathField id="rule-set-array" label={messages.arrayPath} value={ruleSet.arrayPath} options={arrays} onChange={(arrayPath) => {
                 if (arrayPath !== ruleSet.arrayPath) change({ ...ruleSet, arrayPath });
-              }} placeholder="z. B. $.data" invalid={pathError} compact />
-              {pathError && <p id="rule-set-array-error" className="text-xs text-destructive">Gib einen Pfad wie $ oder $.data.items ein.</p>}
+              }} placeholder={messages.examplePath("$.data")} invalid={pathError} compact />
+              {pathError && <p id="rule-set-array-error" className="text-xs text-destructive">{messages.arrayPathHint}</p>}
             </CollapsibleContent>
           </Collapsible>
-          {feedback && <p role={feedback.error ? "alert" : "status"} className={cn("text-xs", feedback.error ? "text-destructive" : "text-muted-foreground")}>{feedback.message}</p>}
+          {feedback && <p role={feedback.error ? "alert" : "status"} className={cn("text-xs", feedback.error ? "text-destructive" : "text-muted-foreground")}>{feedback.message(messages)}</p>}
         </div>
 
         <div className="grid gap-2.5 p-3">
           {showAllRecords && (
             <RuleSection
-              label={RECORD_LABEL}
+              label={messages.allRecords}
               rules={allRecords}
               onAdd={(event) => openRule(event, "record", null, null)}
               onEdit={(event, index) => openRule(event, "record", null, index)}
@@ -241,11 +245,11 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
               extra={migrations.length > 0 && (
                 <div className="grid justify-items-start gap-1.5 border-t px-2.5 py-2">
                   {migrations.map(({ filter, index }) => (
-                    <Button key={index} type="button" variant="outline" size="xs" className="max-w-full" title={describeComparison(filter)} onClick={(event) => {
+                    <Button key={index} type="button" variant="outline" size="xs" className="max-w-full" title={describeComparison(filter, messages)} onClick={(event) => {
                       setEditor({ kind: "group", index: null, fromRule: index, trigger: event.currentTarget });
                     }}>
                       <Filter aria-hidden="true" />
-                      <span className="truncate">{filter.field} als Gruppenfilter verwenden</span>
+                      <span className="truncate">{messages.useAsFilter(filter.field)}</span>
                     </Button>
                   ))}
                 </div>
@@ -255,7 +259,7 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
           {ruleSet.groups.map((group, groupIndex) => (
             <RuleSection
               key={groupIndex}
-              label={describeComparison(group.filter)}
+              label={describeComparison(group.filter, messages)}
               filtered
               rules={group.rules.map((rule, index) => ({ rule, index }))}
               onAdd={(event) => openRule(event, "record", groupIndex, null)}
@@ -266,7 +270,7 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
           ))}
           {documentRules.length > 0 && (
             <RuleSection
-              label={DOCUMENT_LABEL}
+              label={messages.wholeDocument}
               rules={documentRules}
               onAdd={(event) => openRule(event, "document", null, null)}
               onEdit={(event, index) => openRule(event, "document", null, index)}
@@ -276,11 +280,11 @@ export function RulesPane({ ruleSet, arrays, root, records, onChange, onHide }: 
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-muted/50 px-2.5 py-1.5">
-        <span className="text-xs text-muted-foreground">{ruleCount} {ruleCount === 1 ? "Regel" : "Regeln"}</span>
+        <span className="text-xs text-muted-foreground">{messages.ruleCount(ruleCount)}</span>
         <Button ref={addGroup} type="button" size="xs" variant="outline" onClick={(event) => {
           setEditor({ kind: "group", index: null, trigger: event.currentTarget });
         }}>
-          <Plus aria-hidden="true" /> Regelgruppe hinzufügen
+          <Plus aria-hidden="true" /> {messages.addGroup}
         </Button>
       </div>
       {renderEditor()}
@@ -298,6 +302,8 @@ function RuleSection({ label, rules, filtered, onAdd, onEdit, onRemove, onEditGr
   onEditGroup?: (event: MouseEvent<HTMLButtonElement>) => void;
   extra?: ReactNode;
 }) {
+  const { messages } = useLanguage();
+
   return (
     <section aria-label={label} className="min-w-0 rounded-md border">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 rounded-t-md border-b bg-muted/50 px-2.5 py-1.5">
@@ -306,8 +312,8 @@ function RuleSection({ label, rules, filtered, onAdd, onEdit, onRemove, onEditGr
           <span className={cn("truncate", filtered && "font-mono")} title={label}>{label}</span>
         </h3>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
-          {onEditGroup && <Button type="button" variant="ghost" size="icon-xs" onClick={onEditGroup} aria-label="Gruppenfilter bearbeiten" title="Gruppenfilter bearbeiten"><Pencil aria-hidden="true" /></Button>}
-          <Button type="button" size="xs" variant="outline" onClick={onAdd}><Plus aria-hidden="true" /> Regel hinzufügen</Button>
+          {onEditGroup && <Button type="button" variant="ghost" size="icon-xs" onClick={onEditGroup} aria-label={messages.editGroup} title={messages.editGroup}><Pencil aria-hidden="true" /></Button>}
+          <Button type="button" size="xs" variant="outline" onClick={onAdd}><Plus aria-hidden="true" /> {messages.addRule}</Button>
         </div>
       </div>
       {rules.length ? (
@@ -318,24 +324,24 @@ function RuleSection({ label, rules, filtered, onAdd, onEdit, onRemove, onEditGr
                 type="button"
                 variant="ghost"
                 onClick={(event) => onEdit(event, index)}
-                aria-label={`Regel für ${rule.field} bearbeiten`}
+                aria-label={messages.editFieldRule(rule.field)}
                 className="h-auto min-w-0 flex-1 justify-between px-1.5 py-1 text-left"
               >
                 <span className="min-w-0">
                   <span className="block truncate font-mono text-xs font-medium" title={rule.field}>{rule.field}</span>
-                  <span className="block truncate text-xs font-normal text-muted-foreground" title={describeRule(rule)}>{describeRule(rule)}</span>
-                  {rule.when && <span className="block truncate text-xs font-normal text-muted-foreground" title={describeComparison(rule.when)}>Wenn {describeComparison(rule.when)}</span>}
+                  <span className="block truncate text-xs font-normal text-muted-foreground" title={describeRule(rule, messages)}>{describeRule(rule, messages)}</span>
+                  {rule.when && <span className="block truncate text-xs font-normal text-muted-foreground" title={describeComparison(rule.when, messages)}>{messages.when} {describeComparison(rule.when, messages)}</span>}
                 </span>
                 <Pencil aria-hidden="true" className="text-muted-foreground" />
               </Button>
-              <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground hover:text-destructive" onClick={() => onRemove(index)} aria-label={`Regel für ${rule.field} entfernen`} title="Regel entfernen">
+              <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground hover:text-destructive" onClick={() => onRemove(index)} aria-label={messages.removeFieldRule(rule.field)} title={messages.removeRule}>
                 <Trash2 aria-hidden="true" />
               </Button>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="px-2.5 py-3 text-xs text-muted-foreground">{filtered ? "Für diese Gruppe sind noch keine Regeln angelegt." : "Regeln hier gelten für jeden Datensatz in der gewählten Quelle."}</p>
+        <p className="px-2.5 py-3 text-xs text-muted-foreground">{filtered ? messages.noGroupRules : messages.globalRuleHint}</p>
       )}
       {extra}
     </section>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
+import { useLanguage } from "@/components/LanguageProvider";
 import { cn } from "@/lib/utils";
 import {
   DEFAULT_WORKSPACE_SIZES,
@@ -11,7 +12,6 @@ import {
   type WorkspaceView,
 } from "@/lib/workspace-view";
 
-const paneIds = Object.keys(WORKSPACE_PANES) as WorkspacePane[];
 const MIN_WIDTHS = { input: 176, rules: 192, output: 224 };
 // Leave space for the controls above the scrollable rules and report content.
 const MIN_HEIGHTS = { input: 144, rules: 240, output: 304 };
@@ -88,10 +88,6 @@ function moveSplit(sizes: WorkspaceSizes, split: Split, lengths: number[], offse
   return { ...sizes, [group]: weights };
 }
 
-function trackLabel(track: Track) {
-  return track.panes.map((pane) => WORKSPACE_PANES[pane]).join(" und ");
-}
-
 function paneId(pane: WorkspacePane) {
   return `workspace-pane-${pane}`;
 }
@@ -103,6 +99,7 @@ type ResizableGridProps = {
 };
 
 export function ResizableGrid({ view, onSizesChange, content }: ResizableGridProps) {
+  const { common, messages, locale } = useLanguage();
   const paneElements = useRef<Partial<Record<WorkspacePane, HTMLDivElement | null>>>({});
   const drag = useRef<Drag | null>(null);
   const hover = useRef<HandleHover | null>(null);
@@ -157,7 +154,10 @@ export function ResizableGrid({ view, onSizesChange, content }: ResizableGridPro
     }
   }
 
-  const tracks = paneIds.filter((pane) => view.panes[pane]).map((pane) => ({ id: pane, panes: [pane] }));
+  const listFormat = new Intl.ListFormat(locale);
+  const trackLabel = (track: Track) => listFormat.format(track.panes.map((pane) => messages.panes[pane]));
+
+  const tracks = WORKSPACE_PANES.filter((pane) => view.panes[pane]).map((pane) => ({ id: pane, panes: [pane] }));
   const leftTracks = tracks.filter((track) => track.id !== "output");
   const layout = view.layout === "output" && (!view.panes.output || leftTracks.length === 0) ? "columns" : view.layout;
   const outputColumns: Track[] = [{ id: "left", panes: leftTracks.map(({ id }) => id) }, { id: "output", panes: ["output"] }];
@@ -251,7 +251,7 @@ export function ResizableGrid({ view, onSizesChange, content }: ResizableGridPro
       )}
       style={style}
     >
-      {paneIds.map((pane) => (
+      {WORKSPACE_PANES.map((pane) => (
         <div
           key={pane}
           id={paneId(pane)}
@@ -264,7 +264,7 @@ export function ResizableGrid({ view, onSizesChange, content }: ResizableGridPro
           {splits.filter(({ anchor }) => anchor === pane).map((split) => {
             const { axis, before, after, group } = split;
             const isColumn = axis === "x";
-            const label = `${isColumn ? "Breite" : "Höhe"} zwischen ${trackLabel(before)} und ${trackLabel(after)} ändern`;
+            const label = common.resize(isColumn, trackLabel(before), trackLabel(after));
             const beforeWeight = trackWeight(sizes, group, before.id);
             const position = Math.round(100 * beforeWeight / (beforeWeight + trackWeight(sizes, group, after.id)));
 

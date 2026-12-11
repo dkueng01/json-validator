@@ -1,4 +1,5 @@
 import { ArrowUpRight, LayoutGrid } from "lucide-react";
+import { useLanguage } from "@/components/LanguageProvider";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -17,10 +18,12 @@ const tools = [
 type JsonTool = (typeof tools)[number]["id"];
 
 export function JsonToolsMenu({ currentTool }: { currentTool: JsonTool }) {
+  const { common } = useLanguage();
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" size="icon-sm" aria-label="JSON-Tools" className="data-[state=open]:bg-accent">
+        <Button type="button" variant="outline" size="icon-sm" aria-label={common.tools} className="data-[state=open]:bg-accent">
           <LayoutGrid aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
@@ -29,7 +32,7 @@ export function JsonToolsMenu({ currentTool }: { currentTool: JsonTool }) {
           <DropdownMenuItem key={id} asChild className="cursor-pointer justify-between">
             <a href={href} target="_blank" rel="noopener noreferrer">
               {label}
-              <span className="sr-only"> (öffnet in einem neuen Tab)</span>
+              <span className="sr-only"> {common.newTab}</span>
               <ArrowUpRight aria-hidden="true" className="size-3.5 text-muted-foreground" />
             </a>
           </DropdownMenuItem>

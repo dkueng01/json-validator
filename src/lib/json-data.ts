@@ -1,17 +1,12 @@
+import { toolMessages, type ValidatorMessages } from "./messages";
+
 export type JsonValue = null | boolean | string | number | JsonValue[] | JsonObject;
 export type JsonObject = { [key: string]: JsonValue };
 export type Path = (string | number)[];
 
-export const JSON_TYPES = {
-  string: "Text",
-  number: "Zahl",
-  boolean: "Boolean",
-  object: "Objekt",
-  array: "Array",
-  null: "Null",
-} as const;
-
-export type JsonType = keyof typeof JSON_TYPES;
+export const JSON_TYPES = ["string", "number", "boolean", "object", "array", "null"] as const;
+export type JsonType = (typeof JSON_TYPES)[number];
+export type JsonInputError = "emptyInput" | "invalidInput";
 
 export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -23,14 +18,14 @@ export function jsonType(value: JsonValue): JsonType {
   return typeof value as Exclude<JsonType, "array" | "null">;
 }
 
-export function parseJson(input: string): { ok: true; value: JsonValue } | { ok: false; error: string } {
+export function parseJson(input: string): { ok: true; value: JsonValue } | { ok: false; error: JsonInputError } {
   const source = input.replace(/^\uFEFF/, "").trim();
-  if (!source) return { ok: false, error: "Füge JSON ein oder öffne eine JSON-Datei." };
+  if (!source) return { ok: false, error: "emptyInput" };
 
   try {
     return { ok: true, value: JSON.parse(source) };
   } catch {
-    return { ok: false, error: "Ungültiges JSON. Prüfe die Syntax im Editor." };
+    return { ok: false, error: "invalidInput" };
   }
 }
 
@@ -172,12 +167,12 @@ export function equalJson(left: JsonValue, right: JsonValue) {
   return true;
 }
 
-export function displayValue(value: JsonValue | undefined) {
-  if (value === undefined) return "Feld fehlt";
+export function displayValue(value: JsonValue | undefined, messages: ValidatorMessages = toolMessages.de) {
+  if (value === undefined) return messages.missingField;
   if (typeof value === "number") return String(value);
   try {
     return JSON.stringify(value);
   } catch {
-    return "Tief verschachtelter JSON-Wert";
+    return messages.deepValue;
   }
 }

@@ -1,18 +1,8 @@
 import { displayValue, isJsonValue, isObject, JSON_TYPES, parseJson, parsePath, type JsonType, type JsonValue } from "./json-data";
 
-export const CHECK_LABELS = {
-  required: "Feld vorhanden",
-  type: "JSON-Typ",
-  equals: "Exakter Wert",
-  oneOf: "Erlaubte Werte",
-  containsText: "Text enthält",
-  range: "Zahlengrenze",
-  arrayContains: "Array enthält Wert",
-  arrayOnly: "Array enthält nur erlaubte Werte",
-  arrayObject: "Array enthält passendes Objekt",
-} as const;
+import type { ValidatorMessages } from "./messages";
 
-export type Check = keyof typeof CHECK_LABELS;
+export type Check = Rule["check"];
 export type Comparison = { field: string; equals: JsonValue };
 export type RuleScope = "document" | "record";
 
@@ -84,7 +74,7 @@ export function isRule(value: unknown): value is Rule {
     case "required":
       return true;
     case "type":
-      return typeof value.value === "string" && Object.hasOwn(JSON_TYPES, value.value);
+      return JSON_TYPES.some((type) => type === value.value);
     case "equals":
     case "arrayContains":
       return isJsonValue(value.value);
@@ -110,29 +100,33 @@ export function isRule(value: unknown): value is Rule {
   }
 }
 
-export function importRuleSet(input: string): { ok: true; value: RuleSet } | { ok: false; error: string } {
+type RuleImportError =
+  | { key: "invalidRuleJson" | "invalidRuleVersion" | "invalidRuleSet" | "missingGroupList" }
+  | { key: "invalidRule" | "invalidGroup"; index: number };
+
+export function importRuleSet(input: string): { ok: true; value: RuleSet } | { ok: false; error: RuleImportError } {
   const parsed = parseJson(input);
   if (!parsed.ok || !isObject(parsed.value)) {
-    return { ok: false, error: "Die Datei enthält keinen gültigen JSON-Regelsatz." };
+    return { ok: false, error: { key: "invalidRuleJson" } };
   }
 
   const { version, name, arrayPath, rules, groups } = parsed.value;
-  if (version !== 1 && version !== 2) return { ok: false, error: "Die Regeldatei braucht die Formatversion 1 oder 2." };
+  if (version !== 1 && version !== 2) return { ok: false, error: { key: "invalidRuleVersion" } };
   if (typeof name !== "string" || !name.trim() || !isField(arrayPath) || !Array.isArray(rules)) {
-    return { ok: false, error: "Die Regeldatei braucht einen Namen, einen gültigen Array-Pfad und eine Regelliste." };
+    return { ok: false, error: { key: "invalidRuleSet" } };
   }
 
   const validated: Rule[] = [];
   for (const [index, rule] of rules.entries()) {
-    if (!isRule(rule)) return { ok: false, error: `Regel ${index + 1} enthält einen ungültigen Pfad, Operator oder Wert.` };
+    if (!isRule(rule)) return { ok: false, error: { key: "invalidRule", index: index + 1 } };
     validated.push(rule);
   }
 
   const validatedGroups: RuleGroup[] = [];
   if (version === 2) {
-    if (!Array.isArray(groups)) return { ok: false, error: "Die Regeldatei braucht eine Liste der Regelgruppen." };
+    if (!Array.isArray(groups)) return { ok: false, error: { key: "missingGroupList" } };
     for (const [index, group] of groups.entries()) {
-      if (!isRuleGroup(group)) return { ok: false, error: `Regelgruppe ${index + 1} enthält einen ungültigen Filter oder eine ungültige Regel.` };
+      if (!isRuleGroup(group)) return { ok: false, error: { key: "invalidGroup", index: index + 1 } };
       validatedGroups.push({ filter: group.filter, rules: group.rules });
     }
   }
@@ -140,31 +134,32 @@ export function importRuleSet(input: string): { ok: true; value: RuleSet } | { o
   return { ok: true, value: { version: 2, name: name.trim(), arrayPath: arrayPath.trim(), rules: validated, groups: validatedGroups } };
 }
 
-export function describeComparison({ field, equals }: Comparison) {
-  return `${field} = ${displayValue(equals)}`;
+export function describeComparison({ field, equals }: Comparison, messages: ValidatorMessages) {
+  return `${field} = ${displayValue(equals, messages)}`;
 }
 
-export function describeRule(rule: Rule): string {
+export function describeRule(rule: Rule, messages: ValidatorMessages): string {
+  const display = (value: JsonValue) => displayValue(value, messages);
   switch (rule.check) {
     case "required":
-      return "Pflichtfeld";
+      return messages.ruleRequired;
     case "type":
-      return `Typ ${JSON_TYPES[rule.value]}`;
+      return messages.typeRule(messages.jsonTypes[rule.value]);
     case "equals":
-      return `Exakt ${displayValue(rule.value)}`;
+      return messages.equalsRule(display(rule.value));
     case "oneOf":
-      return `Einer von ${rule.values.map(displayValue).join(", ")}`;
+      return messages.oneOfRule(rule.values.map(display).join(", "));
     case "containsText":
-      return `Text enthält ${displayValue(rule.text)}`;
+      return messages.containsRule(display(rule.text));
     case "range":
-      if (rule.min === undefined) return `Zahl ≤ ${rule.max}`;
-      if (rule.max === undefined) return `Zahl ≥ ${rule.min}`;
-      return `Zahl von ${rule.min} bis ${rule.max}`;
+      if (rule.min === undefined) return messages.maxRule(rule.max!);
+      if (rule.max === undefined) return messages.minRule(rule.min);
+      return messages.rangeRule(rule.min, rule.max);
     case "arrayContains":
-      return `Array enthält ${displayValue(rule.value)}`;
+      return messages.arrayContainsRule(display(rule.value));
     case "arrayOnly":
-      return `Array enthält nur ${rule.values.map(displayValue).join(", ")}`;
+      return messages.arrayOnlyRule(rule.values.map(display).join(", "));
     case "arrayObject":
-      return `Array enthält ein Objekt mit ${describeComparison(rule.item)}`;
+      return messages.arrayObjectRule(describeComparison(rule.item, messages));
   }
 }

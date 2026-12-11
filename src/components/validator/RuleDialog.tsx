@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { ChevronRight, Plus, X } from "lucide-react";
 import { PathField, readValue, SelectInput, valueDraft, ValueField } from "@/components/validator/RuleFields";
+import { useLanguage } from "@/components/LanguageProvider";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -8,15 +9,9 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { JSON_TYPES, parsePath, type JsonType } from "@/lib/json-data";
-import { changeListMode, listDraft, LIST_MODES, readList } from "@/lib/rule-values";
-import { CHECK_LABELS, isRule, type Check, type Rule, type RuleScope } from "@/lib/rules";
-
-const LIST_HINTS = {
-  text: "Ein Textwert pro Zeile. Anführungszeichen werden als Teil des Texts gespeichert.",
-  number: "Trenne Zahlen mit Kommas oder Zeilenumbrüchen. Dezimalzahlen verwenden einen Punkt.",
-  json: "Verwende ein JSON-Array für gemischte Typen, etwa [1, \"active\"].",
-} as const;
+import { parsePath, type JsonType } from "@/lib/json-data";
+import { changeListMode, listDraft, readList } from "@/lib/rule-values";
+import { isRule, type Check, type Rule, type RuleScope } from "@/lib/rules";
 
 const LIST_EXAMPLES = { text: "active\npending", number: "1, 2, 3", json: '[1, "active"]' } as const;
 
@@ -31,6 +26,7 @@ type RuleDialogProps = {
 };
 
 export function RuleDialog({ rule, scope, targetLabel, fields, onCancel, onSave, onCloseFocus }: RuleDialogProps) {
+  const { messages } = useLanguage();
   const dialog = useRef<HTMLDivElement>(null);
   const [field, setField] = useState(rule?.field ?? "");
   const [check, setCheck] = useState<Check>(rule?.check ?? "oneOf");
@@ -52,39 +48,39 @@ export function RuleDialog({ rule, scope, targetLabel, fields, onCancel, onSave,
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     try {
-      if (!parsePath(field)) throw new Error("Gib einen gültigen Feldpfad ein, etwa profile.country.");
-      if (hasCondition && !parsePath(conditionField)) throw new Error("Gib einen gültigen Feldpfad für den zusätzlichen Filter ein.");
-      if (check === "arrayObject" && !parsePath(itemField)) throw new Error("Gib das Feld im gesuchten Array-Objekt an.");
+      if (!parsePath(field)) throw new Error(messages.invalidFieldExample);
+      if (hasCondition && !parsePath(conditionField)) throw new Error(messages.invalidConditionField);
+      if (check === "arrayObject" && !parsePath(itemField)) throw new Error(messages.invalidItemField);
 
       const base = {
         scope,
         field: field.trim(),
         required: check !== "required" && required ? true : undefined,
-        when: hasCondition ? { field: conditionField.trim(), equals: readValue(conditionValue) } : undefined,
+        when: hasCondition ? { field: conditionField.trim(), equals: readValue(conditionValue, messages) } : undefined,
       };
       let next: Rule;
       switch (check) {
         case "required": next = { ...base, check }; break;
         case "type": next = { ...base, check, value: type }; break;
         case "equals":
-        case "arrayContains": next = { ...base, check, value: readValue(value) }; break;
+        case "arrayContains": next = { ...base, check, value: readValue(value, messages) }; break;
         case "oneOf": next = {
           ...base,
           check,
-          values: readList(list),
+          values: readList(list, messages),
           reportMissingValues: scope === "record" && reportMissingValues ? true : undefined,
         }; break;
-        case "arrayOnly": next = { ...base, check, values: readList(list) }; break;
+        case "arrayOnly": next = { ...base, check, values: readList(list, messages) }; break;
         case "containsText": next = { ...base, check, text }; break;
         case "range": next = { ...base, check, min: min ? Number(min) : undefined, max: max ? Number(max) : undefined }; break;
-        case "arrayObject": next = { ...base, check, item: { field: itemField.trim(), equals: readValue(itemValue) } }; break;
+        case "arrayObject": next = { ...base, check, item: { field: itemField.trim(), equals: readValue(itemValue, messages) } }; break;
       }
       if (!isRule(next)) {
-        throw new Error(check === "range" ? "Gib mindestens eine Grenze ein. Das Minimum muss kleiner oder gleich dem Maximum sein." : "Ergänze die Angaben für diese Regel.");
+        throw new Error(check === "range" ? messages.invalidRange : messages.incompleteRule);
       }
       onSave(next);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Die Regel konnte nicht gespeichert werden.");
+      setError(cause instanceof Error ? cause.message : messages.saveRuleFailed);
     }
   }
 
@@ -98,34 +94,34 @@ export function RuleDialog({ rule, scope, targetLabel, fields, onCancel, onSave,
       >
         <DialogHeader className="shrink-0 flex-row items-start justify-between rounded-t-lg border-b bg-muted/50 px-4 py-3 text-left">
           <div className="min-w-0">
-            <DialogTitle className="text-base leading-normal">{rule ? "Regel bearbeiten" : "Regel hinzufügen"}</DialogTitle>
+            <DialogTitle className="text-base leading-normal">{rule ? messages.editRule : messages.addRule}</DialogTitle>
             <DialogDescription className="wrap-anywhere">{targetLabel}</DialogDescription>
           </div>
-          <DialogClose asChild><Button type="button" size="icon-sm" variant="ghost" aria-label="Dialog schließen"><X aria-hidden="true" /></Button></DialogClose>
+          <DialogClose asChild><Button type="button" size="icon-sm" variant="ghost" aria-label={messages.closeDialog}><X aria-hidden="true" /></Button></DialogClose>
         </DialogHeader>
         <form onSubmit={save} onChange={() => { if (error) setError(""); }} className="flex min-h-0 flex-1 flex-col">
           <div className="grid gap-4 overflow-y-auto p-4">
-            <PathField id="rule-field" label="Feld" value={field} options={fields} onChange={setField} placeholder={scope === "record" ? "z. B. status" : "z. B. $.source"} container={dialog} />
+            <PathField id="rule-field" label={messages.field} value={field} options={fields} onChange={setField} placeholder={messages.examplePath(scope === "record" ? "status" : "$.source")} container={dialog} />
             <div className="grid gap-1.5">
-              <Label htmlFor="rule-check">Prüfung</Label>
-              <SelectInput id="rule-check" value={check} options={CHECK_LABELS} onValueChange={(next) => { setCheck(next); setError(""); }} />
+              <Label htmlFor="rule-check">{messages.check}</Label>
+              <SelectInput id="rule-check" value={check} options={messages.checkLabels} onValueChange={(next) => { setCheck(next); setError(""); }} />
             </div>
 
             {check === "type" && (
               <div className="grid gap-1.5">
-                <Label htmlFor="rule-type">Erwarteter Typ</Label>
-                <SelectInput id="rule-type" value={type} options={JSON_TYPES} onValueChange={setType} />
+                <Label htmlFor="rule-type">{messages.expectedType}</Label>
+                <SelectInput id="rule-type" value={type} options={messages.jsonTypes} onValueChange={setType} />
               </div>
             )}
-            {(check === "equals" || check === "arrayContains") && <ValueField id="rule-value" label="Erwarteter Wert" value={value} onChange={setValue} />}
-            {check === "equals" && value.type === "array" && <p className="text-xs text-muted-foreground">Bei Arrays müssen Werte und Reihenfolge übereinstimmen.</p>}
+            {(check === "equals" || check === "arrayContains") && <ValueField id="rule-value" label={messages.expectedValue} value={value} onChange={setValue} />}
+            {check === "equals" && value.type === "array" && <p className="text-xs text-muted-foreground">{messages.exactArrayHint}</p>}
             {(check === "oneOf" || check === "arrayOnly") && (
               <div className="grid gap-2">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="rule-list-mode">Wertformat</Label>
-                  <SelectInput id="rule-list-mode" value={list.mode} options={LIST_MODES} onValueChange={(mode) => {
+                  <Label htmlFor="rule-list-mode">{messages.valueFormat}</Label>
+                  <SelectInput id="rule-list-mode" value={list.mode} options={messages.listModes} onValueChange={(mode) => {
                     try {
-                      setList(changeListMode(list, mode));
+                      setList(changeListMode(list, mode, messages));
                       setError("");
                     } catch (cause) {
                       if (cause instanceof Error) setError(cause.message);
@@ -133,9 +129,9 @@ export function RuleDialog({ rule, scope, targetLabel, fields, onCancel, onSave,
                   }} />
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="rule-list">Erlaubte Werte</Label>
+                  <Label htmlFor="rule-list">{messages.allowedValues}</Label>
                   <Textarea id="rule-list" rows={3} spellCheck={false} aria-describedby="rule-list-hint" className="min-h-20 font-mono" placeholder={LIST_EXAMPLES[list.mode]} value={list.input} onChange={(event) => setList({ ...list, input: event.currentTarget.value })} />
-                  <p id="rule-list-hint" className="text-xs text-muted-foreground">{LIST_HINTS[list.mode]}</p>
+                  <p id="rule-list-hint" className="text-xs text-muted-foreground">{messages.listHints[list.mode]}</p>
                 </div>
                 {scope === "record" && check === "oneOf" && (
                   <div className="flex items-start gap-2 rounded-md border bg-muted/20 p-2.5">
@@ -147,8 +143,8 @@ export function RuleDialog({ rule, scope, targetLabel, fields, onCancel, onSave,
                       onCheckedChange={(checked) => setReportMissingValues(checked === true)}
                     />
                     <div className="grid gap-1">
-                      <Label htmlFor="rule-missing-values" className="cursor-pointer leading-snug">Fehlende erlaubte Werte melden</Label>
-                      <p id="rule-missing-values-hint" className="text-xs text-muted-foreground">Zeigt im Prüfbericht einen Hinweis für erlaubte Werte, die in den passenden Datensätzen fehlen.</p>
+                      <Label htmlFor="rule-missing-values" className="cursor-pointer leading-snug">{messages.reportMissing}</Label>
+                      <p id="rule-missing-values-hint" className="text-xs text-muted-foreground">{messages.reportMissingHint}</p>
                     </div>
                   </div>
                 )}
@@ -156,18 +152,18 @@ export function RuleDialog({ rule, scope, targetLabel, fields, onCancel, onSave,
             )}
             {check === "containsText" && (
               <div className="grid gap-1.5">
-                <Label htmlFor="rule-text">Enthaltener Text</Label>
+                <Label htmlFor="rule-text">{messages.requiredText}</Label>
                 <Input id="rule-text" value={text} onChange={(event) => setText(event.currentTarget.value)} />
               </div>
             )}
             {check === "range" && (
               <div className="grid grid-cols-2 gap-2">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="rule-min">Minimum (inklusive)</Label>
+                  <Label htmlFor="rule-min">{messages.minInclusive}</Label>
                   <Input id="rule-min" type="number" step="any" value={min} onChange={(event) => setMin(event.currentTarget.value)} />
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="rule-max">Maximum (inklusive)</Label>
+                  <Label htmlFor="rule-max">{messages.maxInclusive}</Label>
                   <Input id="rule-max" type="number" step="any" value={max} onChange={(event) => setMax(event.currentTarget.value)} />
                 </div>
               </div>
@@ -175,36 +171,36 @@ export function RuleDialog({ rule, scope, targetLabel, fields, onCancel, onSave,
             {check === "arrayObject" && (
               <div className="grid gap-2">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="rule-item-field">Feld im Array-Objekt</Label>
-                  <Input id="rule-item-field" spellCheck={false} className="font-mono" placeholder="z. B. type" value={itemField} onChange={(event) => setItemField(event.currentTarget.value)} />
+                  <Label htmlFor="rule-item-field">{messages.fieldInObject}</Label>
+                  <Input id="rule-item-field" spellCheck={false} className="font-mono" placeholder={messages.examplePath("type")} value={itemField} onChange={(event) => setItemField(event.currentTarget.value)} />
                 </div>
-                <ValueField id="rule-item-value" label="Gesuchter Wert" value={itemValue} onChange={setItemValue} />
+                <ValueField id="rule-item-value" label={messages.valueToFind} value={itemValue} onChange={setItemValue} />
               </div>
             )}
 
             <Collapsible defaultOpen={hasCondition || (!required && check !== "required")} className="border-t pt-2">
               <CollapsibleTrigger asChild>
                 <Button type="button" variant="ghost" size="sm" className="group -ml-2 text-muted-foreground">
-                  <ChevronRight className="transition-transform group-data-[state=open]:rotate-90" aria-hidden="true" /> Weitere Optionen
+                  <ChevronRight className="transition-transform group-data-[state=open]:rotate-90" aria-hidden="true" /> {messages.moreOptions}
                 </Button>
               </CollapsibleTrigger>
               <CollapsibleContent className="grid gap-3 pt-2">
                 {check !== "required" && (
                   <div className="flex items-center gap-2">
                     <Checkbox id="rule-required" checked={required} onCheckedChange={(checked) => setRequired(checked === true)} />
-                    <Label htmlFor="rule-required" className="cursor-pointer leading-snug">Feld muss vorhanden sein</Label>
+                    <Label htmlFor="rule-required" className="cursor-pointer leading-snug">{messages.fieldRequired}</Label>
                   </div>
                 )}
                 {hasCondition ? (
                   <div className="grid gap-2 rounded-md border bg-muted/20 p-3">
-                    <p className="text-xs text-muted-foreground">Diese Regel wird nur geprüft, wenn das Filterfeld exakt den Filterwert enthält.</p>
-                    <PathField id="condition-field" label="Zusätzliches Filterfeld" value={conditionField} options={fields} onChange={setConditionField} container={dialog} />
-                    <ValueField id="condition-value" label="Filterwert" value={conditionValue} onChange={setConditionValue} />
-                    <Button type="button" size="xs" variant="ghost" className="justify-self-start" onClick={() => { setHasCondition(false); setError(""); }}>Filter entfernen</Button>
+                    <p className="text-xs text-muted-foreground">{messages.conditionHint}</p>
+                    <PathField id="condition-field" label={messages.conditionField} value={conditionField} options={fields} onChange={setConditionField} container={dialog} />
+                    <ValueField id="condition-value" label={messages.filterValue} value={conditionValue} onChange={setConditionValue} />
+                    <Button type="button" size="xs" variant="ghost" className="justify-self-start" onClick={() => { setHasCondition(false); setError(""); }}>{messages.removeCondition}</Button>
                   </div>
                 ) : (
                   <Button type="button" size="xs" variant="outline" className="justify-self-start" onClick={() => setHasCondition(true)}>
-                    <Plus aria-hidden="true" /> Zusätzlichen Filter hinzufügen
+                    <Plus aria-hidden="true" /> {messages.addCondition}
                   </Button>
                 )}
               </CollapsibleContent>
@@ -212,8 +208,8 @@ export function RuleDialog({ rule, scope, targetLabel, fields, onCancel, onSave,
             {error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
           </div>
           <DialogFooter className="shrink-0 flex-row justify-end rounded-b-lg border-t bg-muted/30 px-4 py-3">
-            <DialogClose asChild><Button type="button" variant="outline" size="sm">Abbrechen</Button></DialogClose>
-            <Button type="submit" size="sm">Regel speichern</Button>
+            <DialogClose asChild><Button type="button" variant="outline" size="sm">{messages.cancel}</Button></DialogClose>
+            <Button type="submit" size="sm">{messages.saveRule}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

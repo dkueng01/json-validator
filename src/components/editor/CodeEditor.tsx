@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import { EyeOff } from "lucide-react";
+import { useLanguage } from "@/components/LanguageProvider";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,7 @@ export function CodeEditor({
   metaInfo,
   actions,
 }: CodeEditorProps) {
+  const { common } = useLanguage();
   return (
     <section
       aria-label={label}
@@ -46,8 +48,8 @@ export function CodeEditor({
             size="icon-xs"
             className="text-muted-foreground"
             onClick={onHide}
-            aria-label={`${label} ausblenden`}
-            title={`${label} ausblenden`}
+            aria-label={common.hidePane(label)}
+            title={common.hidePane(label)}
           >
             <EyeOff aria-hidden="true" />
           </Button>
@@ -64,7 +66,7 @@ export function CodeEditor({
           theme="vs-dark"
           loading={(
             <Textarea
-              aria-label={`${label} Editor`}
+              aria-label={common.editorLabel(label)}
               className="h-full resize-none rounded-none border-0 bg-transparent font-mono text-[13px] leading-5 text-white focus-visible:ring-inset"
               readOnly={readOnly}
               value={value}
@@ -73,7 +75,7 @@ export function CodeEditor({
             />
           )}
           options={{
-            ariaLabel: `${label} Editor`,
+            ariaLabel: common.editorLabel(label),
             readOnly,
             minimap: { enabled: false },
             scrollBeyondLastLine: false,
